@@ -1,0 +1,411 @@
+# ==============================================================
+# CROP RESIDUE BURNING ANALYSIS AT BELUR MATH (2021-2025)
+# Figure 1: Wheat residue burning
+# Figure 2: Rice residue burning with Diwali markers
+# ==============================================================
+
+import os
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+import matplotlib.dates as mdates
+
+# --------------------------------------------------------------
+# 1. FOLDER LOCATION
+# --------------------------------------------------------------
+
+folder = "C:/Users/chinm/OneDrive/Desktop/Internship Data IIT KHP/Data analysis"
+
+years = [2021, 2022, 2023, 2024, 2025]
+
+# --------------------------------------------------------------
+# 2. PLOT SETTINGS
+# --------------------------------------------------------------
+
+plt.rcParams["font.family"] = "Times New Roman"
+plt.rcParams["font.size"] = 11
+plt.rcParams["axes.titlesize"] = 14
+plt.rcParams["axes.labelsize"] = 12
+plt.rcParams["legend.fontsize"] = 9
+
+# Minimum valid hourly observations required per day
+MIN_HOURLY_RECORDS = 18
+
+# Diwali dates in India
+diwali_dates = {
+    2021: "2021-11-04",
+    2022: "2022-10-24",
+    2023: "2023-11-12",
+    2024: "2024-11-01",
+    2025: "2025-10-20"
+}
+
+# --------------------------------------------------------------
+# 3. LOAD FIVE YEARS OF AIR QUALITY DATA
+# --------------------------------------------------------------
+
+all_data = []
+
+for year in years:
+
+    file_name = f"air_quality {year}.xlsx"
+    file_path = os.path.join(folder, file_name)
+
+    if not os.path.exists(file_path):
+        print("File not found:", file_name)
+        continue
+
+    df = pd.read_excel(file_path)
+
+    required_columns = ["From Date", "PM2.5", "PM10"]
+
+    missing_columns = [
+        col for col in required_columns if col not in df.columns
+    ]
+
+    if missing_columns:
+        print(f"Missing columns in {file_name}: {missing_columns}")
+        continue
+
+    df["From Date"] = pd.to_datetime(
+        df["From Date"],
+        errors="coerce",
+        dayfirst=True
+    )
+
+    df["PM2.5"] = pd.to_numeric(
+        df["PM2.5"], errors="coerce"
+    )
+
+    df["PM10"] = pd.to_numeric(
+        df["PM10"], errors="coerce"
+    )
+
+    df = df.dropna(subset=["From Date"]).copy()
+
+    # Remove invalid negative pollutant values
+    df.loc[df["PM2.5"] < 0, "PM2.5"] = np.nan
+    df.loc[df["PM10"] < 0, "PM10"] = np.nan
+
+    df["Year"] = year
+    df["Date"] = df["From Date"].dt.normalize()
+
+    all_data.append(
+        df[["Date", "Year", "PM2.5", "PM10"]]
+    )
+
+if not all_data:
+    raise ValueError(
+        "No air-quality data loaded. Check filenames and folder path."
+    )
+
+air_data = pd.concat(all_data, ignore_index=True)
+
+print("Total hourly records:", len(air_data))
+
+# --------------------------------------------------------------
+# 4. CALCULATE DAILY MEAN PM2.5 AND PM10
+# --------------------------------------------------------------
+
+daily_data = (
+    air_data.groupby(["Year", "Date"])
+    .agg(
+        PM25_mean=("PM2.5", "mean"),
+        PM25_count=("PM2.5", "count"),
+        PM10_mean=("PM10", "mean"),
+        PM10_count=("PM10", "count")
+    )
+    .reset_index()
+)
+
+# Retain daily averages only when at least 18 valid hourly
+# observations are available for that pollutant.
+daily_data.loc[
+    daily_data["PM25_count"] < MIN_HOURLY_RECORDS,
+    "PM25_mean"
+] = np.nan
+
+daily_data.loc[
+    daily_data["PM10_count"] < MIN_HOURLY_RECORDS,
+    "PM10_mean"
+] = np.nan
+
+# Convert calendar dates to a common reference year.
+# This allows the five years to be compared on one month-day axis.
+daily_data["Plot_Date"] = pd.to_datetime(
+    "2000-" + daily_data["Date"].dt.strftime("%m-%d"),
+    errors="coerce"
+)
+
+daily_data.to_csv(
+    os.path.join(
+        folder,
+        "Crop_Residue_Burning_Daily_PM_Data_2021_2025.csv"
+    ),
+    index=False
+)
+
+# --------------------------------------------------------------
+# 5. FUNCTION TO PREPARE CROP RESIDUE BURNING FIGURES
+# --------------------------------------------------------------
+
+def create_burning_figure(
+    crop_name,
+    pre_start,
+    burn_start,
+    burn_end,
+    post_end,
+    output_name,
+    include_diwali=False
+):
+
+    fig, axes = plt.subplots(
+        2, 1,
+        figsize=(13, 9),
+        sharex=True
+    )
+
+    pollutants = [
+        ("PM25_mean", "PM$_{2.5}$"),
+        ("PM10_mean", "PM$_{10}$")
+    ]
+
+    # Convert dates into the common reference year 2000
+    pre_start_date = pd.Timestamp("2000-" + pre_start)
+    burn_start_date = pd.Timestamp("2000-" + burn_start)
+    burn_end_date = pd.Timestamp("2000-" + burn_end)
+    post_end_date = pd.Timestamp("2000-" + post_end)
+
+    # ----------------------------------------------------------
+    # 6. SHADE THREE BURNING PHASES
+    # ----------------------------------------------------------
+
+    for ax in axes:
+
+        # Pre-burning period
+        ax.axvspan(
+            pre_start_date,
+            burn_start_date,
+            alpha=0.13,
+            color="grey",
+            label="Pre-burning period"
+        )
+
+        # Active burning period
+        ax.axvspan(
+            burn_start_date,
+            burn_end_date + pd.Timedelta(days=1),
+            alpha=0.13,
+            color="orange",
+            label="Burning period"
+        )
+
+        # Post-burning period
+        ax.axvspan(
+            burn_end_date + pd.Timedelta(days=1),
+            post_end_date + pd.Timedelta(days=1),
+            alpha=0.13,
+            color="green",
+            label="Post-burning period"
+        )
+
+        ax.grid(
+            True,
+            linestyle="--",
+            alpha=0.35
+        )
+
+    # ----------------------------------------------------------
+    # 7. PLOT DAILY PM CONCENTRATIONS FOR EACH YEAR
+    # ----------------------------------------------------------
+
+    for ax, (column, pollutant_label) in zip(axes, pollutants):
+
+        for year in years:
+
+            year_data = daily_data[
+                daily_data["Year"] == year
+            ].copy()
+
+            # Select only the relevant crop-burning period
+            year_data = year_data[
+                (year_data["Plot_Date"] >= pre_start_date) &
+                (year_data["Plot_Date"] <= post_end_date)
+            ]
+
+            if year_data.empty:
+                continue
+
+            ax.plot(
+                year_data["Plot_Date"],
+                year_data[column],
+                marker="o",
+                markersize=2.5,
+                linewidth=1.2,
+                label=str(year)
+            )
+
+        ax.set_ylabel(
+            f"{pollutant_label} concentration (µg/m³)"
+        )
+
+        ax.set_title(
+            f"{pollutant_label} Concentration During {crop_name} Residue Burning"
+        )
+
+        # Period boundary markers
+        ax.axvline(
+            burn_start_date,
+            color="black",
+            linestyle=":",
+            linewidth=1
+        )
+
+        ax.axvline(
+            burn_end_date + pd.Timedelta(days=1),
+            color="black",
+            linestyle=":",
+            linewidth=1
+        )
+
+        # Legend for years
+        ax.legend(
+            title="Year",
+            loc="upper right",
+            ncol=5,
+            frameon=True
+        )
+
+    # ----------------------------------------------------------
+    # 8. MARK DIWALI DATES ON RICE BURNING FIGURE
+    # ----------------------------------------------------------
+
+    if include_diwali:
+
+        for index, (year, date_string) in enumerate(
+            diwali_dates.items()
+        ):
+
+            actual_date = pd.Timestamp(date_string)
+
+            # Convert to reference year for plotting
+            plot_date = pd.Timestamp(
+                "2000-" + actual_date.strftime("%m-%d")
+            )
+
+            for ax in axes:
+
+                ax.axvline(
+                    plot_date,
+                    color="red",
+                    linestyle="--",
+                    linewidth=1.2,
+                    alpha=0.85
+                )
+
+            # Label each Diwali date on the upper panel
+            axes[0].annotate(
+                f"Diwali {year}\n{actual_date.strftime('%d %b')}",
+                xy=(plot_date, 0.98),
+                xycoords=("data", "axes fraction"),
+                xytext=(0, -5 - (index % 2) * 35),
+                textcoords="offset points",
+                rotation=90,
+                color="darkred",
+                fontsize=8,
+                ha="right",
+                va="top"
+            )
+
+    # ----------------------------------------------------------
+    # 9. X-AXIS DATE FORMATTING
+    # ----------------------------------------------------------
+
+    axes[-1].set_xlim(
+        pre_start_date,
+        post_end_date + pd.Timedelta(days=1)
+    )
+
+    axes[-1].xaxis.set_major_locator(
+        mdates.WeekdayLocator(byweekday=mdates.MO, interval=2)
+    )
+
+    axes[-1].xaxis.set_major_formatter(
+        mdates.DateFormatter("%d %b")
+    )
+
+    axes[-1].set_xlabel("Calendar date (day and month)")
+
+    plt.setp(
+        axes[-1].get_xticklabels(),
+        rotation=45,
+        ha="right"
+    )
+
+    fig.suptitle(
+        f"Five-Year Comparison of Particulate Matter During {crop_name} Residue Burning at Belur Math (2021–2025)",
+        fontsize=15,
+        fontweight="bold",
+        y=0.99
+    )
+
+    plt.tight_layout(rect=[0, 0, 1, 0.96])
+
+    # ----------------------------------------------------------
+    # 10. SAVE FIGURE
+    # ----------------------------------------------------------
+
+    output_path = os.path.join(folder, output_name)
+
+    plt.savefig(
+        output_path,
+        dpi=600,
+        bbox_inches="tight"
+    )
+
+    plt.show()
+
+    print("\nSaved:", output_path)
+
+
+# ==============================================================
+# FIGURE 1: WHEAT RESIDUE BURNING
+# ==============================================================
+
+create_burning_figure(
+    crop_name="Wheat",
+    pre_start="03-22",
+    burn_start="04-06",
+    burn_end="05-31",
+    post_end="06-15",
+    output_name="Wheat_Residue_Burning_PM25_PM10_2021_2025.png",
+    include_diwali=False
+)
+
+
+# ==============================================================
+# FIGURE 2: RICE RESIDUE BURNING WITH DIWALI MARKERS
+# ==============================================================
+
+create_burning_figure(
+    crop_name="Rice",
+    pre_start="08-31",
+    burn_start="09-15",
+    burn_end="11-30",
+    post_end="12-15",
+    output_name="Rice_Residue_Burning_Diwali_PM25_PM10_2021_2025.png",
+    include_diwali=True
+)
+
+
+# ==============================================================
+# COMPLETION MESSAGE
+# ==============================================================
+
+print("\n==============================================")
+print("CROP RESIDUE BURNING ANALYSIS COMPLETED")
+print("==============================================")
+
+print("1. Wheat residue burning figure saved.")
+print("2. Rice residue burning figure with Diwali dates saved.")
+print("3. Daily PM2.5 and PM10 CSV data saved.")
