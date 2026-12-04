@@ -1,0 +1,321 @@
+# pm vs Rainfall Plot
+import pandas as pd
+import matplotlib.pyplot as plt
+import matplotlib.dates as mdates
+import os
+
+# =========================================================
+# 1. FILE PATHS
+# =========================================================
+
+folder = r"C:\Users\chinm\OneDrive\Desktop\Internship Data IIT KHP\Data analysis"
+
+air_files = [
+    os.path.join(folder, "air_quality 2021.xlsx"),
+    os.path.join(folder, "air_quality 2022.xlsx"),
+    os.path.join(folder, "air_quality 2023.xlsx"),
+    os.path.join(folder, "air_quality 2024.xlsx"),
+    os.path.join(folder, "air_quality 2025.xlsx")
+]
+
+rain_files = [
+    os.path.join(folder, "Rainfall balur math 2021.xlsx"),
+    os.path.join(folder, "Rainfall balur math 2022.xlsx"),
+    os.path.join(folder, "Rainfall balur math 2023.xlsx"),
+    os.path.join(folder, "Rainfall balur math 2024.xlsx"),
+    os.path.join(folder, "Rainfall balur math 2025.xlsx")
+]
+
+# =========================================================
+# 2. AUTOMATIC COLUMN DETECTION
+# =========================================================
+
+def find_date_column(df):
+    possible_names = [
+        "From Date", "Date", "Datetime",
+        "Date Time", "Timestamp"
+    ]
+
+    for name in possible_names:
+        for col in df.columns:
+            if str(col).strip().lower() == name.lower():
+                return col
+
+    raise ValueError(
+        "Date column not found. Available columns: "
+        + str(list(df.columns))
+    )
+
+
+def find_rainfall_column(df):
+    possible_names = ["RF", "Rainfall", "Rainfall (mm)", "Precipitation"]
+
+    for col in df.columns:
+        if str(col).strip().lower() in [
+            name.lower() for name in possible_names
+        ]:
+            return col
+
+    raise ValueError(
+        "Rainfall column not found. Available columns: "
+        + str(list(df.columns))
+    )
+
+
+# =========================================================
+# 3. READ AIR QUALITY DATA
+# =========================================================
+
+air_list = []
+
+for file in air_files:
+
+    print("Reading air quality:", os.path.basename(file))
+
+    df = pd.read_excel(file)
+
+    date_col = find_date_column(df)
+
+    df[date_col] = pd.to_datetime(
+        df[date_col],
+        dayfirst=True,
+        errors="coerce"
+    )
+
+    # Standardise date column name
+    df = df.rename(columns={date_col: "Date"})
+
+    for col in ["PM2.5", "PM10"]:
+        if col not in df.columns:
+            raise ValueError(
+                f"{col} column not found in {file}. "
+                f"Available columns: {list(df.columns)}"
+            )
+
+        df[col] = pd.to_numeric(df[col], errors="coerce")
+
+    df = df.dropna(subset=["Date"])
+
+    air_list.append(df[["Date", "PM2.5", "PM10"]])
+
+
+air = pd.concat(air_list, ignore_index=True)
+
+# =========================================================
+# 4. MONTHLY MEAN PM2.5 AND PM10
+# =========================================================
+
+air["Month"] = air["Date"].dt.to_period("M")
+
+monthly_air = (
+    air.groupby("Month")[["PM2.5", "PM10"]]
+    .mean()
+    .reset_index()
+)
+
+# =========================================================
+# 5. READ HOURLY RAINFALL DATA
+# =========================================================
+
+rain_list = []
+
+for file in rain_files:
+
+    print("Reading rainfall:", os.path.basename(file))
+
+    df = pd.read_excel(file)
+
+    date_col = find_date_column(df)
+    rainfall_column = find_rainfall_column(df)
+
+    df[date_col] = pd.to_datetime(
+        df[date_col],
+        dayfirst=True,
+        errors="coerce"
+    )
+
+    df[rainfall_column] = pd.to_numeric(
+        df[rainfall_column],
+        errors="coerce"
+    )
+
+    df = df.rename(columns={date_col: "Date"})
+
+    df = df.dropna(subset=["Date"])
+
+    # Keep date and rainfall only
+    df = df[["Date", rainfall_column]].rename(
+        columns={rainfall_column: "Rainfall"}
+    )
+
+    rain_list.append(df)
+
+
+rain = pd.concat(rain_list, ignore_index=True)
+
+# =========================================================
+# 6. MONTHLY TOTAL RAINFALL
+# =========================================================
+
+rain["Month"] = rain["Date"].dt.to_period("M")
+
+monthly_rain = (
+    rain.groupby("Month")["Rainfall"]
+    .sum(min_count=1)
+    .reset_index()
+)
+
+# =========================================================
+# 7. COMBINE MONTHLY DATA
+# =========================================================
+
+monthly_data = pd.merge(
+    monthly_air,
+    monthly_rain,
+    on="Month",
+    how="outer"
+)
+
+monthly_data = monthly_data.sort_values("Month")
+
+monthly_data["Month"] = (
+    monthly_data["Month"].dt.to_timestamp()
+)
+
+print("\nMonthly summary:")
+print(monthly_data.to_string(index=False))
+
+# Export monthly summary
+monthly_data.to_csv(
+    os.path.join(folder, "Monthly_Rainfall_PM25_PM10_2021_2025.csv"),
+    index=False
+)
+
+# =========================================================
+# 8. TIMES NEW ROMAN FONT
+# =========================================================
+
+plt.rcParams["font.family"] = "Times New Roman"
+plt.rcParams["font.size"] = 12
+
+# =========================================================
+# 9. CREATE BAR + LINE GRAPH
+# =========================================================
+
+fig, ax1 = plt.subplots(figsize=(16, 7))
+
+# Rainfall bars: left Y-axis
+ax1.bar(
+    monthly_data["Month"],
+    monthly_data["Rainfall"],
+    width=20,
+    label="Monthly Total Rainfall",
+    alpha=0.55
+)
+
+ax1.set_xlabel(
+    "Month and Year",
+    fontsize=13,
+    fontname="Times New Roman"
+)
+
+ax1.set_ylabel(
+    "Monthly Total Rainfall (mm)",
+    fontsize=13,
+    fontname="Times New Roman"
+)
+
+# Particulate matter: right Y-axis
+ax2 = ax1.twinx()
+
+ax2.plot(
+    monthly_data["Month"],
+    monthly_data["PM2.5"],
+    marker="o",
+    linewidth=2,
+    markersize=4,
+    label="PM2.5"
+)
+
+ax2.plot(
+    monthly_data["Month"],
+    monthly_data["PM10"],
+    marker="s",
+    linewidth=2,
+    markersize=4,
+    label="PM10"
+)
+
+ax2.set_ylabel(
+    "Monthly Mean Concentration (µg/m³)",
+    fontsize=13,
+    fontname="Times New Roman"
+)
+
+# =========================================================
+# 10. GRAPH TITLE
+# =========================================================
+
+ax1.set_title(
+    "Monthly Rainfall Variability and Particulate Matter "
+    "Concentrations at Belur Math, Howrah (2021–2025)",
+    fontsize=15,
+    fontweight="bold",
+    fontname="Times New Roman",
+    pad=18
+)
+
+# =========================================================
+# 11. X-AXIS FORMATTING
+# =========================================================
+
+ax1.xaxis.set_major_locator(
+    mdates.MonthLocator(interval=3)
+)
+
+ax1.xaxis.set_major_formatter(
+    mdates.DateFormatter("%b-%Y")
+)
+
+plt.setp(
+    ax1.get_xticklabels(),
+    rotation=45,
+    ha="right",
+    fontname="Times New Roman"
+)
+
+# =========================================================
+# 12. COMBINED LEGEND
+# =========================================================
+
+handles1, labels1 = ax1.get_legend_handles_labels()
+handles2, labels2 = ax2.get_legend_handles_labels()
+
+ax1.legend(
+    handles1 + handles2,
+    labels1 + labels2,
+    loc="upper right",
+    prop={"family": "Times New Roman", "size": 11}
+)
+
+ax1.grid(
+    axis="y",
+    linestyle="--",
+    alpha=0.35
+)
+
+# =========================================================
+# 13. SAVE PUBLICATION-QUALITY GRAPH
+# =========================================================
+
+plt.tight_layout()
+
+plt.savefig(
+    os.path.join(folder, "Monthly_Rainfall_PM25_PM10_2021_2025.png"),
+    dpi=600,
+    bbox_inches="tight"
+)
+
+plt.show()
+
+print("\nGraph and monthly CSV file saved successfully.")
