@@ -1,0 +1,218 @@
+### Diurnal_Variation_PM25_PM10_2021_2025
+
+import pandas as pd
+import numpy as np
+import matplotlib.pyplot as plt
+import os
+
+# --------------------------------------------------
+# 1. FOLDER LOCATION
+# --------------------------------------------------
+
+folder = "C:/Users/chinm/OneDrive/Desktop/Internship Data IIT KHP/Data analysis"
+
+years = [2021, 2022, 2023, 2024, 2025]
+
+# --------------------------------------------------
+# 2. GRAPH SETTINGS
+# --------------------------------------------------
+
+plt.rcParams["font.family"] = "Times New Roman"
+plt.rcParams["font.size"] = 12
+plt.rcParams["axes.titlesize"] = 14
+plt.rcParams["axes.labelsize"] = 13
+plt.rcParams["xtick.labelsize"] = 10
+plt.rcParams["ytick.labelsize"] = 11
+plt.rcParams["legend.fontsize"] = 10
+
+# --------------------------------------------------
+# 3. READ FIVE YEARS OF DATA
+# --------------------------------------------------
+
+all_data = []
+
+for year in years:
+
+    file_path = os.path.join(
+        folder, f"air_quality {year}.xlsx"
+    )
+
+    if not os.path.exists(file_path):
+        print(f"File not found: {file_path}")
+        continue
+
+    df = pd.read_excel(file_path)
+
+    # Convert date and time
+    df["From Date"] = pd.to_datetime(
+        df["From Date"],
+        dayfirst=True,
+        errors="coerce"
+    )
+
+    # Convert pollutant columns
+    df["PM2.5"] = pd.to_numeric(
+        df["PM2.5"], errors="coerce"
+    )
+
+    df["PM10"] = pd.to_numeric(
+        df["PM10"], errors="coerce"
+    )
+
+    # Remove invalid date records
+    df = df.dropna(subset=["From Date"])
+
+    # Extract year and hour
+    df["Year"] = df["From Date"].dt.year
+    df["Hour"] = df["From Date"].dt.hour
+
+    # Keep records belonging to the selected year
+    df = df[df["Year"] == year]
+
+    all_data.append(df)
+
+if not all_data:
+    raise ValueError("No valid air-quality data found.")
+
+data = pd.concat(all_data, ignore_index=True)
+
+# --------------------------------------------------
+# 4. CALCULATE HOURLY MEAN CONCENTRATIONS
+# --------------------------------------------------
+
+hourly_data = (
+    data.groupby("Hour")
+    .agg(
+        PM25_Mean=("PM2.5", "mean"),
+        PM10_Mean=("PM10", "mean"),
+        PM25_Count=("PM2.5", "count"),
+        PM10_Count=("PM10", "count")
+    )
+    .reindex(range(24))
+    .reset_index()
+)
+
+# Save hourly data
+csv_path = os.path.join(
+    folder,
+    "Diurnal_PM25_PM10_2021_2025.csv"
+)
+
+hourly_data.to_csv(csv_path, index=False)
+
+# --------------------------------------------------
+# 5. CREATE TWO-PANEL LINE GRAPH
+# --------------------------------------------------
+
+fig, axes = plt.subplots(
+    2, 1,
+    figsize=(11, 9),
+    sharex=True
+)
+
+hours = hourly_data["Hour"]
+
+# PM2.5 graph
+axes[0].plot(
+    hours,
+    hourly_data["PM25_Mean"],
+    marker="o",
+    markersize=5,
+    linewidth=2,
+    label="PM2.5"
+)
+
+axes[0].set_title(
+    "(a) Diurnal Variation of PM2.5",
+    fontweight="bold"
+)
+
+axes[0].set_ylabel(
+    "PM2.5 Concentration (µg/m³)",
+    fontweight="bold"
+)
+
+axes[0].grid(
+    True,
+    linestyle="--",
+    alpha=0.4
+)
+
+axes[0].legend()
+
+# PM10 graph
+axes[1].plot(
+    hours,
+    hourly_data["PM10_Mean"],
+    marker="s",
+    markersize=5,
+    linewidth=2,
+    label="PM10"
+)
+
+axes[1].set_title(
+    "(b) Diurnal Variation of PM10",
+    fontweight="bold"
+)
+
+axes[1].set_xlabel(
+    "Hour of the Day",
+    fontweight="bold"
+)
+
+axes[1].set_ylabel(
+    "PM10 Concentration (µg/m³)",
+    fontweight="bold"
+)
+
+axes[1].grid(
+    True,
+    linestyle="--",
+    alpha=0.4
+)
+
+axes[1].legend()
+
+# X-axis formatting
+axes[1].set_xticks(range(24))
+axes[1].set_xticklabels(
+    [f"{h:02d}:00" for h in range(24)],
+    rotation=45
+)
+
+# Main title
+fig.suptitle(
+    "Diurnal Variation of PM2.5 and PM10 at Belur Math (2021–2025)",
+    fontsize=16,
+    fontweight="bold"
+)
+
+plt.tight_layout(rect=[0, 0, 1, 0.96])
+
+# --------------------------------------------------
+# 6. SAVE GRAPH AT 600 DPI
+# --------------------------------------------------
+
+graph_path = os.path.join(
+    folder,
+    "Diurnal_Variation_PM25_PM10_2021_2025.png"
+)
+
+plt.savefig(
+    graph_path,
+    dpi=600,
+    bbox_inches="tight"
+)
+
+plt.show()
+
+# --------------------------------------------------
+# 7. DISPLAY RESULTS
+# --------------------------------------------------
+
+print("\nHourly Mean PM2.5 and PM10:")
+print(hourly_data.to_string(index=False))
+
+print("\nGraph saved:", graph_path)
+print("Hourly data saved:", csv_path)
+print("\nDiurnal analysis completed successfully.")
