@@ -1,0 +1,437 @@
+### Rainfall_Event_Response_PM25_PM10_2021_2025
+import pandas as pd
+import numpy as np
+import matplotlib.pyplot as plt
+import os
+
+# =====================================================
+# 1. FOLDER AND FILE PATHS
+# =====================================================
+
+folder = "C:/Users/chinm/OneDrive/Desktop/Internship Data IIT KHP/Data analysis"
+
+air_files = [
+    folder + "/air_quality 2021.xlsx",
+    folder + "/air_quality 2022.xlsx",
+    folder + "/air_quality 2023.xlsx",
+    folder + "/air_quality 2024.xlsx",
+    folder + "/air_quality 2025.xlsx"
+]
+
+rain_files = [
+    folder + "/Rainfall balur math 2021.xlsx",
+    folder + "/Rainfall balur math 2022.xlsx",
+    folder + "/Rainfall balur math 2023.xlsx",
+    folder + "/Rainfall balur math 2024.xlsx",
+    folder + "/Rainfall balur math 2025.xlsx"
+]
+
+# =====================================================
+# 2. ANALYSIS SETTINGS
+# =====================================================
+
+# A day with rainfall >= 1 mm is considered a rainy day
+RAIN_THRESHOLD = 1.0
+
+# Minimum valid hourly observations per day
+MIN_HOURS = 18
+
+# Relative days around rainfall event
+RELATIVE_DAYS = range(-3, 4)
+
+# =====================================================
+# 3. READ AIR QUALITY DATA
+# =====================================================
+
+air_list = []
+
+for file in air_files:
+
+    if not os.path.exists(file):
+        raise FileNotFoundError("Air quality file not found: " + file)
+
+    print("Reading air quality:", os.path.basename(file))
+
+    df = pd.read_excel(file)
+    df.columns = df.columns.astype(str).str.strip()
+
+    df["From Date"] = pd.to_datetime(
+        df["From Date"],
+        dayfirst=True,
+        errors="coerce"
+    )
+
+    df["PM2.5"] = pd.to_numeric(df["PM2.5"], errors="coerce")
+    df["PM10"] = pd.to_numeric(df["PM10"], errors="coerce")
+
+    df = df.dropna(subset=["From Date"])
+
+    air_list.append(
+        df[["From Date", "PM2.5", "PM10"]]
+    )
+
+air = pd.concat(air_list, ignore_index=True)
+
+# =====================================================
+# 4. CALCULATE DAILY MEAN PARTICULATE CONCENTRATIONS
+# =====================================================
+
+air["Date"] = air["From Date"].dt.normalize()
+
+daily_air = air.groupby("Date").agg(
+    PM25=("PM2.5", "mean"),
+    PM10=("PM10", "mean"),
+    PM25_Hours=("PM2.5", "count"),
+    PM10_Hours=("PM10", "count")
+).reset_index()
+
+# Apply daily completeness requirement
+daily_air.loc[
+    daily_air["PM25_Hours"] < MIN_HOURS, "PM25"
+] = np.nan
+
+daily_air.loc[
+    daily_air["PM10_Hours"] < MIN_HOURS, "PM10"
+] = np.nan
+
+# =====================================================
+# 5. READ HOURLY RAINFALL DATA
+# =====================================================
+
+rain_list = []
+
+for file in rain_files:
+
+    if not os.path.exists(file):
+        raise FileNotFoundError("Rainfall file not found: " + file)
+
+    print("Reading rainfall:", os.path.basename(file))
+
+    df = pd.read_excel(file)
+    df.columns = df.columns.astype(str).str.strip()
+
+    df["From Date"] = pd.to_datetime(
+        df["From Date"],
+        dayfirst=True,
+        errors="coerce"
+    )
+
+    # Actual rainfall column in your files
+    df["RF"] = pd.to_numeric(df["RF"], errors="coerce")
+
+    df = df.dropna(subset=["From Date"])
+
+    rain_list.append(
+        df[["From Date", "RF"]]
+    )
+
+rain = pd.concat(rain_list, ignore_index=True)
+
+# =====================================================
+# 6. CALCULATE DAILY TOTAL RAINFALL
+# =====================================================
+
+rain["Date"] = rain["From Date"].dt.normalize()
+
+daily_rain = rain.groupby("Date").agg(
+    Rainfall=("RF", lambda x: x.sum(min_count=1)),
+    Rain_Hours=("RF", "count")
+).reset_index()
+
+# Apply rainfall data completeness requirement
+daily_rain.loc[
+    daily_rain["Rain_Hours"] < MIN_HOURS,
+    "Rainfall"
+] = np.nan
+
+# =====================================================
+# 7. COMBINE DAILY AIR QUALITY AND RAINFALL
+# =====================================================
+
+data = pd.merge(
+    daily_air,
+    daily_rain,
+    on="Date",
+    how="inner"
+)
+
+data = data.sort_values("Date").reset_index(drop=True)
+
+# =====================================================
+# 8. CREATE COMPLETE DAILY CALENDAR
+# =====================================================
+
+# Missing dates remain NaN; they are NOT treated as dry days
+data = data.set_index("Date")
+
+full_dates = pd.date_range(
+    start=data.index.min(),
+    end=data.index.max(),
+    freq="D"
+)
+
+data = data.reindex(full_dates)
+data.index.name = "Date"
+
+# =====================================================
+# 9. IDENTIFY INDEPENDENT RAINFALL EVENTS
+# =====================================================
+
+# Rainfall event onset:
+# Current day rainfall >= threshold
+# Previous 3 days must all be dry (< threshold)
+
+rainy = data["Rainfall"].ge(RAIN_THRESHOLD).fillna(False)
+
+previous_dry = (
+    data["Rainfall"]
+    .shift(1)
+    .lt(RAIN_THRESHOLD)
+    .rolling(3)
+    .sum()
+    .eq(3)
+)
+
+# Event onset must have valid rainfall records
+event_onsets = data.index[
+    rainy & previous_dry
+]
+
+# Keep events at least 7 days apart to avoid
+# overlapping event windows
+selected_events = []
+last_event = None
+
+for event_date in event_onsets:
+
+    if (
+        last_event is None
+        or (event_date - last_event).days >= 7
+    ):
+        selected_events.append(event_date)
+        last_event = event_date
+
+print("\nRainfall event onsets identified:", len(selected_events))
+
+# =====================================================
+# 10. EXTRACT PM VALUES FROM DAY -3 TO DAY +3
+# =====================================================
+
+event_records = []
+
+for event_number, event_date in enumerate(selected_events, start=1):
+
+    for relative_day in RELATIVE_DAYS:
+
+        target_date = event_date + pd.Timedelta(days=relative_day)
+
+        if target_date not in data.index:
+            continue
+
+        row = data.loc[target_date]
+
+        # Require valid PM data and rainfall records
+        if pd.isna(row["Rainfall"]):
+            continue
+
+        event_records.append({
+            "Event_Number": event_number,
+            "Event_Date": event_date,
+            "Relative_Day": relative_day,
+            "Date": target_date,
+            "PM2.5": row["PM25"],
+            "PM10": row["PM10"],
+            "Rainfall_mm": row["Rainfall"]
+        })
+
+event_data = pd.DataFrame(event_records)
+
+if event_data.empty:
+    raise ValueError(
+        "No complete rainfall event data found. "
+        "Check rainfall coverage, dates and event threshold."
+    )
+
+# =====================================================
+# 11. CALCULATE MEAN PARTICULATE RESPONSE
+# =====================================================
+
+event_summary = (
+    event_data.groupby("Relative_Day")
+    .agg(
+        PM25_Mean=("PM2.5", "mean"),
+        PM25_SD=("PM2.5", "std"),
+        PM25_Count=("PM2.5", "count"),
+        PM10_Mean=("PM10", "mean"),
+        PM10_SD=("PM10", "std"),
+        PM10_Count=("PM10", "count")
+    )
+    .reindex(list(RELATIVE_DAYS))
+    .reset_index()
+)
+
+# Standard error of mean
+event_summary["PM25_SEM"] = (
+    event_summary["PM25_SD"] /
+    np.sqrt(event_summary["PM25_Count"])
+)
+
+event_summary["PM10_SEM"] = (
+    event_summary["PM10_SD"] /
+    np.sqrt(event_summary["PM10_Count"])
+)
+
+print("\nRainfall event summary:")
+print(event_summary.to_string(index=False))
+
+print("\nNumber of rainfall events:", len(selected_events))
+
+# =====================================================
+# 12. SAVE ANALYSIS DATA
+# =====================================================
+
+event_data.to_csv(
+    folder + "/Rainfall_Event_Daily_Data_2021_2025.csv",
+    index=False
+)
+
+event_summary.to_csv(
+    folder + "/Rainfall_Event_PM_Summary_2021_2025.csv",
+    index=False
+)
+
+# =====================================================
+# 13. TIMES NEW ROMAN FONT
+# =====================================================
+
+plt.rcParams["font.family"] = "Times New Roman"
+plt.rcParams["font.size"] = 12
+
+# =====================================================
+# 14. CREATE EVENT-BASED LINE GRAPH
+# =====================================================
+
+fig, axes = plt.subplots(
+    1, 2,
+    figsize=(13, 6)
+)
+
+x = event_summary["Relative_Day"]
+
+# PM2.5
+axes[0].errorbar(
+    x,
+    event_summary["PM25_Mean"],
+    yerr=event_summary["PM25_SEM"],
+    marker="o",
+    linewidth=2,
+    markersize=7,
+    capsize=4,
+    label="PM2.5 Mean ± SEM"
+)
+
+axes[0].axvline(
+    x=0,
+    linestyle="--",
+    linewidth=1.5,
+    label="Rainfall Event Day"
+)
+
+axes[0].set_title(
+    "PM2.5 Response",
+    fontsize=15,
+    fontweight="bold"
+)
+
+axes[0].set_xlabel(
+    "Relative Day to Rainfall Event",
+    fontsize=12
+)
+
+axes[0].set_ylabel(
+    "Daily Mean PM2.5 Concentration (µg/m³)",
+    fontsize=12
+)
+
+axes[0].legend(fontsize=10)
+axes[0].grid(axis="y", linestyle="--", alpha=0.4)
+
+# PM10
+axes[1].errorbar(
+    x,
+    event_summary["PM10_Mean"],
+    yerr=event_summary["PM10_SEM"],
+    marker="s",
+    linewidth=2,
+    markersize=7,
+    capsize=4,
+    label="PM10 Mean ± SEM"
+)
+
+axes[1].axvline(
+    x=0,
+    linestyle="--",
+    linewidth=1.5,
+    label="Rainfall Event Day"
+)
+
+axes[1].set_title(
+    "PM10 Response",
+    fontsize=15,
+    fontweight="bold"
+)
+
+axes[1].set_xlabel(
+    "Relative Day to Rainfall Event",
+    fontsize=12
+)
+
+axes[1].set_ylabel(
+    "Daily Mean PM10 Concentration (µg/m³)",
+    fontsize=12
+)
+
+axes[1].legend(fontsize=10)
+axes[1].grid(axis="y", linestyle="--", alpha=0.4)
+
+# Set relative-day labels
+day_labels = [
+    "Day -3", "Day -2", "Day -1",
+    "Day 0", "Day +1", "Day +2", "Day +3"
+]
+
+for ax in axes:
+    ax.set_xticks(list(RELATIVE_DAYS))
+    ax.set_xticklabels(day_labels, rotation=0)
+
+    for label in ax.get_xticklabels() + ax.get_yticklabels():
+        label.set_fontname("Times New Roman")
+
+# =====================================================
+# 15. MAIN FIGURE TITLE
+# =====================================================
+
+fig.suptitle(
+    "Particulate Matter Response Before and After "
+    "Rainfall Events at Belur Math, Howrah (2021–2025)",
+    fontsize=15,
+    fontweight="bold",
+    y=1.03
+)
+
+plt.tight_layout()
+
+# =====================================================
+# 16. SAVE GRAPH
+# =====================================================
+
+plt.savefig(
+    folder + "/Rainfall_Event_Response_PM25_PM10_2021_2025.png",
+    dpi=600,
+    bbox_inches="tight"
+)
+
+plt.show()
+
+print("\nRainfall event analysis completed successfully.")
+print("Graph and CSV files saved in your Data Analysis folder.")
