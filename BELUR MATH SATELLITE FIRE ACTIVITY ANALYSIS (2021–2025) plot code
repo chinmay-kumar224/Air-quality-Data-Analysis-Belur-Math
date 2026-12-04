@@ -1,0 +1,391 @@
+
+# BELUR MATH SATELLITE FIRE ACTIVITY ANALYSIS (2021–2025) plot code
+
+
+import os
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from matplotlib.patches import Circle
+from pyproj import Transformer
+
+# ------------------------------------------------------------
+# 1. FOLDER AND STUDY AREA SETTINGS
+# ------------------------------------------------------------
+
+folder = "C:/Users/chinm/OneDrive/Desktop/Internship Data IIT KHP/Data analysis"
+
+STATION_LAT = 22.63
+STATION_LON = 88.35
+
+BUFFER_KM = 10
+
+years = [2021, 2022, 2023, 2024, 2025]
+
+# ------------------------------------------------------------
+# 2. TIMES NEW ROMAN FONT
+# ------------------------------------------------------------
+
+plt.rcParams["font.family"] = "Times New Roman"
+plt.rcParams["font.size"] = 11
+plt.rcParams["axes.titlesize"] = 14
+plt.rcParams["axes.labelsize"] = 12
+
+# ------------------------------------------------------------
+# 3. READ ALL FIVE YEARS OF FIRMS DATA
+# ------------------------------------------------------------
+
+all_fire_data = []
+
+for year in years:
+
+    file_name = f"Fire_india {year}.csv"
+    file_path = os.path.join(folder, file_name)
+
+    if not os.path.exists(file_path):
+        print(f"File not found: {file_name}")
+        continue
+
+    df = pd.read_csv(file_path)
+
+    required_columns = [
+        "latitude", "longitude", "acq_date",
+        "brightness", "frp", "satellite"
+    ]
+
+    missing = [
+        col for col in required_columns
+        if col not in df.columns
+    ]
+
+    if missing:
+        print(f"Missing columns in {file_name}: {missing}")
+        continue
+
+    df["latitude"] = pd.to_numeric(
+        df["latitude"], errors="coerce"
+    )
+
+    df["longitude"] = pd.to_numeric(
+        df["longitude"], errors="coerce"
+    )
+
+    df["brightness"] = pd.to_numeric(
+        df["brightness"], errors="coerce"
+    )
+
+    df["frp"] = pd.to_numeric(
+        df["frp"], errors="coerce"
+    )
+
+    df["acq_date"] = pd.to_datetime(
+        df["acq_date"], errors="coerce"
+    )
+
+    df = df.dropna(
+        subset=["latitude", "longitude", "acq_date"]
+    ).copy()
+
+    df["Year"] = year
+    df["Month"] = df["acq_date"].dt.month
+
+    all_fire_data.append(df)
+
+if not all_fire_data:
+    raise ValueError(
+        "No valid FIRMS data found. Check your CSV files and column names."
+    )
+
+fire_data = pd.concat(
+    all_fire_data,
+    ignore_index=True
+)
+
+print("\nTotal FIRMS detections loaded:", len(fire_data))
+
+# ------------------------------------------------------------
+# 4. CALCULATE DISTANCE FROM BELUR MATH
+# ------------------------------------------------------------
+
+# UTM Zone 45N is suitable for the Belur Math region.
+transformer = Transformer.from_crs(
+    "EPSG:4326",
+    "EPSG:32645",
+    always_xy=True
+)
+
+fire_x, fire_y = transformer.transform(
+    fire_data["longitude"].to_numpy(),
+    fire_data["latitude"].to_numpy()
+)
+
+station_x, station_y = transformer.transform(
+    STATION_LON,
+    STATION_LAT
+)
+
+fire_data["X"] = fire_x
+fire_data["Y"] = fire_y
+
+fire_data["Distance_km"] = (
+    np.sqrt(
+        (fire_data["X"] - station_x) ** 2
+        + (fire_data["Y"] - station_y) ** 2
+    ) / 1000
+)
+
+# ------------------------------------------------------------
+# 5. SELECT FIRE DETECTIONS WITHIN 10 KM
+# ------------------------------------------------------------
+
+nearby_fires = fire_data[
+    fire_data["Distance_km"] <= BUFFER_KM
+].copy()
+
+nearby_fires.to_csv(
+    os.path.join(folder, "Belur_Math_FIRMS_10km_Data_2021_2025.csv"),
+    index=False
+)
+
+print("Fire detections within buffer:", len(nearby_fires))
+
+if nearby_fires.empty:
+    raise ValueError(
+        "No fire detections found within 10 km. "
+        "Check coordinates or consider a scientifically justified larger study radius."
+    )
+
+# ------------------------------------------------------------
+# 6. GIS-STYLE FIRE DETECTION MAP
+# ------------------------------------------------------------
+
+fig, ax = plt.subplots(figsize=(9, 8))
+
+# Plot the 10 km buffer.
+buffer = Circle(
+    (station_x, station_y),
+    BUFFER_KM * 1000,
+    fill=False,
+    linestyle="--",
+    linewidth=2,
+    label="10 km Study Buffer"
+)
+
+ax.add_patch(buffer)
+
+# Plot fire detections, grouped by year.
+for year in years:
+
+    subset = nearby_fires[
+        nearby_fires["Year"] == year
+    ]
+
+    if not subset.empty:
+
+        ax.scatter(
+            subset["X"],
+            subset["Y"],
+            s=14,
+            alpha=0.65,
+            label=str(year)
+        )
+
+# Plot Belur Math station.
+ax.scatter(
+    station_x,
+    station_y,
+    marker="*",
+    s=220,
+    edgecolor="black",
+    linewidth=0.8,
+    label="Belur Math Station",
+    zorder=10
+)
+
+# Map limits.
+ax.set_xlim(
+    station_x - BUFFER_KM * 1000 * 1.15,
+    station_x + BUFFER_KM * 1000 * 1.15
+)
+
+ax.set_ylim(
+    station_y - BUFFER_KM * 1000 * 1.15,
+    station_y + BUFFER_KM * 1000 * 1.15
+)
+
+ax.set_aspect("equal", adjustable="box")
+
+ax.set_title(
+    "Satellite-Detected Fire Activity Around Belur Math (2021–2025)"
+)
+
+ax.set_xlabel("Easting (m)")
+ax.set_ylabel("Northing (m)")
+
+ax.grid(True, linestyle=":", alpha=0.5)
+
+ax.legend(
+    title="Year / Location",
+    loc="best",
+    fontsize=9
+)
+
+plt.tight_layout()
+
+plt.savefig(
+    os.path.join(folder, "Belur_Math_Fire_GIS_Map_2021_2025.png"),
+    dpi=600,
+    bbox_inches="tight"
+)
+
+plt.show()
+
+# ------------------------------------------------------------
+# 7. ANNUAL FIRE DETECTION BAR CHART
+# ------------------------------------------------------------
+
+annual_counts = (
+    nearby_fires.groupby("Year")
+    .size()
+    .reindex(years, fill_value=0)
+)
+
+fig, ax = plt.subplots(figsize=(8, 5))
+
+bars = ax.bar(
+    annual_counts.index.astype(str),
+    annual_counts.values,
+    edgecolor="black"
+)
+
+ax.bar_label(
+    bars,
+    padding=3,
+    fontsize=10
+)
+
+ax.set_title(
+    "Annual Satellite Fire Detections Within 10 km of Belur Math (2021–2025)"
+)
+
+ax.set_xlabel("Year")
+ax.set_ylabel("Number of Fire Detections")
+
+ax.grid(axis="y", linestyle="--", alpha=0.4)
+
+plt.tight_layout()
+
+plt.savefig(
+    os.path.join(folder, "Annual_Fire_Detections_2021_2025.png"),
+    dpi=600,
+    bbox_inches="tight"
+)
+
+plt.show()
+
+# ------------------------------------------------------------
+# 8. MONTHLY FIRE DETECTION BAR CHART
+# ------------------------------------------------------------
+
+monthly_counts = (
+    nearby_fires.groupby("Month")
+    .size()
+    .reindex(range(1, 13), fill_value=0)
+)
+
+month_names = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+    "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
+]
+
+fig, ax = plt.subplots(figsize=(10, 5))
+
+bars = ax.bar(
+    month_names,
+    monthly_counts.values,
+    edgecolor="black"
+)
+
+ax.bar_label(
+    bars,
+    padding=3,
+    fontsize=9
+)
+
+ax.set_title(
+    "Monthly Distribution of Satellite Fire Detections Around Belur Math (2021–2025)"
+)
+
+ax.set_xlabel("Month")
+ax.set_ylabel("Number of Fire Detections")
+
+ax.grid(axis="y", linestyle="--", alpha=0.4)
+
+plt.tight_layout()
+
+plt.savefig(
+    os.path.join(folder, "Monthly_Fire_Detections_2021_2025.png"),
+    dpi=600,
+    bbox_inches="tight"
+)
+
+plt.show()
+
+# ------------------------------------------------------------
+# 9. YEAR-WISE AND MONTH-WISE SUMMARY
+# ------------------------------------------------------------
+
+year_month_summary = (
+    nearby_fires.groupby(["Year", "Month"])
+    .size()
+    .reset_index(name="Fire_Detections")
+)
+
+year_month_summary.to_csv(
+    os.path.join(folder, "Year_Month_Fire_Summary_2021_2025.csv"),
+    index=False
+)
+
+annual_counts.to_csv(
+    os.path.join(folder, "Annual_Fire_Detection_Summary_2021_2025.csv"),
+    header=["Fire_Detections"]
+)
+
+monthly_counts.to_csv(
+    os.path.join(folder, "Monthly_Fire_Detection_Summary_2021_2025.csv"),
+    header=["Fire_Detections"]
+)
+
+# ------------------------------------------------------------
+# 10. SATELLITE-WISE SUMMARY
+# ------------------------------------------------------------
+
+satellite_summary = (
+    nearby_fires.groupby("satellite")
+    .size()
+    .reset_index(name="Fire_Detections")
+)
+
+satellite_summary.to_csv(
+    os.path.join(folder, "Satellite_Wise_Fire_Summary_2021_2025.csv"),
+    index=False
+)
+
+# ------------------------------------------------------------
+# 11. FINAL OUTPUT
+# ------------------------------------------------------------
+
+print("\n==========================================")
+print("BELUR MATH FIRE ANALYSIS COMPLETED")
+print("==========================================")
+
+print("\nAnnual fire detections:")
+print(annual_counts)
+
+print("\nMonthly fire detections:")
+print(monthly_counts)
+
+print("\nSatellite-wise fire detections:")
+print(satellite_summary)
+
+print("\nAll graphs and CSV files saved successfully.")
