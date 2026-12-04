@@ -1,0 +1,352 @@
+### Seasonal_PM25_PM10_Boxplots_2021_2025 plot Code
+import pandas as pd
+import matplotlib.pyplot as plt
+import seaborn as sns
+
+# --------------------------------------------------
+# 1. FILE PATHS
+# --------------------------------------------------
+
+files = [
+    "air_quality 2021.xlsx",
+    "air_quality 2022.xlsx",
+    "air_quality 2023.xlsx",
+    "air_quality 2024.xlsx",
+    "air_quality 2025.xlsx"
+]
+
+# --------------------------------------------------
+# 2. READ AND COMBINE DATA
+# --------------------------------------------------
+
+data_list = []
+
+for file in files:
+
+    df = pd.read_excel(file)
+
+    # Convert date into datetime format
+    df["From Date"] = pd.to_datetime(
+        df["From Date"],
+        format="%d-%m-%Y %H:%M",
+        errors="coerce"
+    )
+
+    # Convert pollutant values into numeric format
+    for col in ["PM2.5", "PM10"]:
+        df[col] = pd.to_numeric(df[col], errors="coerce")
+
+    data_list.append(df)
+
+data = pd.concat(data_list, ignore_index=True)
+
+# Remove invalid dates
+data = data.dropna(subset=["From Date"])
+
+# --------------------------------------------------
+# 3. IDENTIFY SEASON AND YEAR
+# --------------------------------------------------
+
+data["Month"] = data["From Date"].dt.month
+data["Year"] = data["From Date"].dt.year
+
+def get_season(month):
+
+    if month in [12, 1, 2]:
+        return "Winter"
+
+    elif month in [3, 4, 5]:
+        return "Pre-Monsoon"
+
+    elif month in [6, 7, 8, 9]:
+        return "Monsoon"
+
+    else:
+        return "Post-Monsoon"
+
+data["Season"] = data["Month"].apply(get_season)
+
+# Assign December to the following DJF winter year
+data["Season Year"] = data["Year"]
+
+data.loc[data["Month"] == 12, "Season Year"] += 1
+
+# Keep winter seasons labelled 2021–2025
+data = data[data["Season Year"].between(2021, 2025)]
+
+data["Year"] = data["Season Year"]
+
+# Set seasonal order
+season_order = [
+    "Winter",
+    "Pre-Monsoon",
+    "Monsoon",
+    "Post-Monsoon"
+]
+
+year_order = [2021, 2022, 2023, 2024, 2025]
+
+# --------------------------------------------------
+# 4. TIMES NEW ROMAN FONT
+# --------------------------------------------------
+
+plt.rcParams["font.family"] = "Times New Roman"
+plt.rcParams["font.size"] = 12
+plt.rcParams["axes.titlesize"] = 15
+plt.rcParams["axes.labelsize"] = 13
+plt.rcParams["xtick.labelsize"] = 11
+plt.rcParams["ytick.labelsize"] = 11
+
+# --------------------------------------------------
+# 5. CREATE TWO SEPARATE BOXPLOTS
+# --------------------------------------------------
+
+fig, axes = plt.subplots(
+    1, 2,
+    figsize=(17, 7)
+)
+
+# Plot A: PM2.5
+sns.boxplot(
+    data=data,
+    x="Season",
+    y="PM2.5",
+    hue="Year",
+    order=season_order,
+    hue_order=year_order,
+    ax=axes[0],
+    showfliers=False
+)
+
+axes[0].set_title(
+    "Seasonal Distribution of PM2.5 (2021–2025)",
+    fontname="Times New Roman",
+    fontweight="bold"
+)
+
+axes[0].set_xlabel(
+    "Season",
+    fontname="Times New Roman"
+)
+
+axes[0].set_ylabel(
+    "PM2.5 Concentration (µg/m³)",
+    fontname="Times New Roman"
+)
+
+axes[0].legend(
+    title="Year",
+    prop={"family": "Times New Roman", "size": 10},
+    title_fontproperties={"family": "Times New Roman"}
+)
+
+# Plot B: PM10
+sns.boxplot(
+    data=data,
+    x="Season",
+    y="PM10",
+    hue="Year",
+    order=season_order,
+    hue_order=year_order,
+    ax=axes[1],
+    showfliers=False
+)
+
+axes[1].set_title(
+    "Seasonal Distribution of PM10 (2021–2025)",
+    fontname="Times New Roman",
+    fontweight="bold"
+)
+
+axes[1].set_xlabel(
+    "Season",
+    fontname="Times New Roman"
+)
+
+axes[1].set_ylabel(
+    "PM10 Concentration (µg/m³)",
+    fontname="Times New Roman"
+)
+
+axes[1].legend(
+    title="Year",
+    prop={"family": "Times New Roman", "size": 10},
+    title_fontproperties={"family": "Times New Roman"}
+)
+
+# --------------------------------------------------
+# 6. FORMATTING
+# --------------------------------------------------
+
+for ax in axes:
+
+    ax.grid(
+        axis="y",
+        linestyle="--",
+        alpha=0.4
+    )
+
+    ax.tick_params(axis="x", rotation=15)
+
+    for label in ax.get_xticklabels() + ax.get_yticklabels():
+        label.set_fontname("Times New Roman")
+
+plt.tight_layout()
+
+# --------------------------------------------------
+# 7. SAVE FIGURE
+# --------------------------------------------------
+
+plt.savefig(
+    "Seasonal_PM25_PM10_Boxplots_2021_2025.png",
+    dpi=600,
+    bbox_inches="tight"
+)
+
+plt.show()
+
+
+# --------------------------------------------------
+# 8. CALCULATE SEASONAL DESCRIPTIVE STATISTICS
+# --------------------------------------------------
+
+statistics = (
+    data.groupby(["Year", "Season"], observed=False)
+    [["PM2.5", "PM10"]]
+    .agg([
+        "count",
+        "mean",
+        "std",
+        "min",
+        "median",
+        lambda x: x.quantile(0.25),
+        lambda x: x.quantile(0.75),
+        "max"
+    ])
+)
+
+# Rename columns
+statistics.columns = [
+    "N", "Mean", "SD", "Minimum",
+    "Median", "Q1", "Q3", "Maximum"
+] * 2
+
+statistics = statistics.reset_index()
+
+# --------------------------------------------------
+# 9. SEPARATE PM2.5 AND PM10 STATISTICS
+# --------------------------------------------------
+
+pm25_stats = (
+    data.groupby(["Year", "Season"])["PM2.5"]
+    .agg(
+        N="count",
+        Mean="mean",
+        SD="std",
+        Minimum="min",
+        Median="median",
+        Q1=lambda x: x.quantile(0.25),
+        Q3=lambda x: x.quantile(0.75),
+        Maximum="max"
+    )
+    .reset_index()
+)
+
+pm10_stats = (
+    data.groupby(["Year", "Season"])["PM10"]
+    .agg(
+        N="count",
+        Mean="mean",
+        SD="std",
+        Minimum="min",
+        Median="median",
+        Q1=lambda x: x.quantile(0.25),
+        Q3=lambda x: x.quantile(0.75),
+        Maximum="max"
+    )
+    .reset_index()
+)
+
+# Add IQR
+pm25_stats["IQR"] = pm25_stats["Q3"] - pm25_stats["Q1"]
+pm10_stats["IQR"] = pm10_stats["Q3"] - pm10_stats["Q1"]
+
+# --------------------------------------------------
+# 10. OVERALL SEASONAL SUMMARY (ALL YEARS)
+# --------------------------------------------------
+
+overall_stats = (
+    data.groupby("Season")
+    .agg(
+        PM25_N=("PM2.5", "count"),
+        PM25_Mean=("PM2.5", "mean"),
+        PM25_SD=("PM2.5", "std"),
+        PM25_Median=("PM2.5", "median"),
+        PM10_N=("PM10", "count"),
+        PM10_Mean=("PM10", "mean"),
+        PM10_SD=("PM10", "std"),
+        PM10_Median=("PM10", "median")
+    )
+    .reset_index()
+)
+
+# Maintain seasonal order
+overall_stats["Season"] = pd.Categorical(
+    overall_stats["Season"],
+    categories=season_order,
+    ordered=True
+)
+
+overall_stats = overall_stats.sort_values("Season")
+
+# --------------------------------------------------
+# 11. SAVE ALL STATISTICS IN EXCEL
+# --------------------------------------------------
+
+output_file = "Seasonal_PM25_PM10_Statistics_2021_2025.xlsx"
+
+with pd.ExcelWriter(output_file, engine="openpyxl") as writer:
+
+    pm25_stats.to_excel(
+        writer,
+        sheet_name="PM25_Statistics",
+        index=False
+    )
+
+    pm10_stats.to_excel(
+        writer,
+        sheet_name="PM10_Statistics",
+        index=False
+    )
+
+    overall_stats.to_excel(
+        writer,
+        sheet_name="Overall_Seasonal_Summary",
+        index=False
+    )
+
+    statistics.to_excel(
+        writer,
+        sheet_name="Combined_Statistics",
+        index=False
+    )
+
+    # Format Excel worksheets
+    for sheet in writer.sheets.values():
+
+        sheet.freeze_panes = "A2"
+        sheet.auto_filter.ref = sheet.dimensions
+
+        for column_cells in sheet.columns:
+
+            max_length = max(
+                len(str(cell.value)) if cell.value is not None else 0
+                for cell in column_cells
+            )
+
+            sheet.column_dimensions[
+                column_cells[0].column_letter
+            ].width = min(max_length + 3, 22)
+
+print("Seasonal statistical Excel file saved successfully!")
+print(output_file)
