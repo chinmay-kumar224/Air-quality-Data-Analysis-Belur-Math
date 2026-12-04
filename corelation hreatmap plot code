@@ -1,0 +1,342 @@
+### corelation hreatmap plot code
+import pandas as pd
+import numpy as np
+import matplotlib.pyplot as plt
+import seaborn as sns
+import os
+
+# --------------------------------------------------
+# 1. FOLDER AND FILES
+# --------------------------------------------------
+
+folder = "C:/Users/chinm/OneDrive/Desktop/Internship Data IIT KHP/Data analysis"
+
+air_files = [
+    "air_quality 2021.xlsx",
+    "air_quality 2022.xlsx",
+    "air_quality 2023.xlsx",
+    "air_quality 2024.xlsx",
+    "air_quality 2025.xlsx"
+]
+
+rainfall_files = [
+    "Rainfall balur math 2021.xlsx",
+    "Rainfall balur math 2022.xlsx",
+    "Rainfall balur math 2023.xlsx",
+    "Rainfall balur math 2024.xlsx",
+    "Rainfall balur math 2025.xlsx"
+]
+
+# --------------------------------------------------
+# 2. GRAPH SETTINGS
+# --------------------------------------------------
+
+plt.rcParams["font.family"] = "Times New Roman"
+plt.rcParams["font.size"] = 11
+
+# --------------------------------------------------
+# 3. READ AIR QUALITY DATA
+# --------------------------------------------------
+
+air_data_list = []
+
+pollutant_columns = [
+    "PM2.5",
+    "PM10",
+    "NOx",
+    "SO2",
+    "CO",
+    "Ozone"
+]
+
+for file in air_files:
+
+    file_path = os.path.join(folder, file)
+
+    if not os.path.exists(file_path):
+        print("Air-quality file not found:", file)
+        continue
+
+    df = pd.read_excel(file_path)
+
+    required = [
+        "From Date", "WS", "WD"
+    ] + pollutant_columns
+
+    # Keep only columns actually available
+    available = [
+        col for col in required
+        if col in df.columns
+    ]
+
+    if "From Date" not in available:
+        print("From Date column missing in:", file)
+        continue
+
+    df = df[available].copy()
+
+    # Convert date
+    df["From Date"] = pd.to_datetime(
+        df["From Date"],
+        dayfirst=True,
+        errors="coerce"
+    )
+
+    # Convert numeric columns
+    for col in available:
+        if col != "From Date":
+            df[col] = pd.to_numeric(
+                df[col],
+                errors="coerce"
+            )
+
+    # Keep records from the correct year
+    year = int(file.split()[-1].replace(".xlsx", ""))
+
+    df = df[
+        df["From Date"].notna() &
+        (df["From Date"].dt.year == year)
+    ].copy()
+
+    air_data_list.append(df)
+
+if not air_data_list:
+    raise ValueError("No valid air-quality data found.")
+
+air_data = pd.concat(
+    air_data_list,
+    ignore_index=True
+)
+
+# --------------------------------------------------
+# 4. READ RAINFALL DATA
+# --------------------------------------------------
+
+rainfall_data_list = []
+
+for file in rainfall_files:
+
+    file_path = os.path.join(folder, file)
+
+    if not os.path.exists(file_path):
+        print("Rainfall file not found:", file)
+        continue
+
+    df = pd.read_excel(file_path)
+
+    if "From Date" not in df.columns or "RF" not in df.columns:
+        print("Required From Date or RF column missing in:", file)
+        continue
+
+    df = df[["From Date", "RF"]].copy()
+
+    df["From Date"] = pd.to_datetime(
+        df["From Date"],
+        dayfirst=True,
+        errors="coerce"
+    )
+
+    df["RF"] = pd.to_numeric(
+        df["RF"],
+        errors="coerce"
+    )
+
+    year = int(file.split()[-1].replace(".xlsx", ""))
+
+    df = df[
+        df["From Date"].notna() &
+        (df["From Date"].dt.year == year)
+    ].copy()
+
+    rainfall_data_list.append(df)
+
+if not rainfall_data_list:
+    raise ValueError("No valid rainfall data found.")
+
+rainfall_data = pd.concat(
+    rainfall_data_list,
+    ignore_index=True
+)
+
+# --------------------------------------------------
+# 5. PREPARE RAINFALL TIMESTAMPS
+# --------------------------------------------------
+
+# If duplicate timestamps exist, calculate their mean
+rainfall_data = (
+    rainfall_data.groupby("From Date", as_index=False)
+    .agg(RF=("RF", "mean"))
+)
+
+# --------------------------------------------------
+# 6. MERGE AIR QUALITY AND RAINFALL DATA
+# --------------------------------------------------
+
+data = pd.merge(
+    air_data,
+    rainfall_data,
+    on="From Date",
+    how="left"
+)
+
+# --------------------------------------------------
+# 7. CONVERT WIND DIRECTION INTO CIRCULAR COMPONENTS
+# --------------------------------------------------
+
+if "WD" in data.columns:
+
+    data.loc[
+        (data["WD"] < 0) | (data["WD"] > 360),
+        "WD"
+    ] = np.nan
+
+    # Convert degrees into radians
+    radians = np.deg2rad(data["WD"] % 360)
+
+    data["WD_sin"] = np.sin(radians)
+    data["WD_cos"] = np.cos(radians)
+
+# --------------------------------------------------
+# 8. SELECT VARIABLES FOR CORRELATION
+# --------------------------------------------------
+
+meteorological_columns = [
+    "WS",
+    "RF",
+    "WD_sin",
+    "WD_cos"
+]
+
+available_pollutants = [
+    col for col in pollutant_columns
+    if col in data.columns
+]
+
+available_meteorology = [
+    col for col in meteorological_columns
+    if col in data.columns
+]
+
+selected_columns = (
+    available_pollutants +
+    available_meteorology
+)
+
+if len(selected_columns) < 2:
+    raise ValueError(
+        "Not enough pollutant and meteorological variables available."
+    )
+
+correlation_data = data[selected_columns].copy()
+
+# Remove columns without sufficient valid data or variation
+usable_columns = [
+    col for col in correlation_data.columns
+    if correlation_data[col].notna().sum() >= 2
+    and correlation_data[col].nunique(dropna=True) > 1
+]
+
+correlation_data = correlation_data[usable_columns]
+
+if len(usable_columns) < 2:
+    raise ValueError("Insufficient usable variables for correlation.")
+
+# --------------------------------------------------
+# 9. CALCULATE SPEARMAN CORRELATION
+# --------------------------------------------------
+
+correlation_matrix = correlation_data.corr(
+    method="spearman",
+    min_periods=2
+)
+
+# Save correlation matrix
+correlation_path = os.path.join(
+    folder,
+    "Spearman_Correlation_Matrix_2021_2025.csv"
+)
+
+correlation_matrix.to_csv(correlation_path)
+
+# Save merged data
+merged_path = os.path.join(
+    folder,
+    "Merged_Pollutant_Meteorology_Data_2021_2025.csv"
+)
+
+data.to_csv(merged_path, index=False)
+
+# --------------------------------------------------
+# 10. CREATE HEATMAP
+# --------------------------------------------------
+
+fig, ax = plt.subplots(figsize=(10, 8))
+
+sns.heatmap(
+    correlation_matrix,
+    annot=True,
+    fmt=".2f",
+    cmap="coolwarm",
+    vmin=-1,
+    vmax=1,
+    center=0,
+    linewidths=0.6,
+    linecolor="white",
+    square=True,
+    cbar_kws={
+        "label": "Spearman Correlation Coefficient (ρ)",
+        "shrink": 0.80
+    },
+    ax=ax
+)
+
+ax.set_title(
+    "Correlation Between Air Pollutants and Meteorological Variables at Belur Math (2021–2025)",
+    fontsize=14,
+    fontweight="bold",
+    pad=18
+)
+
+ax.set_xticklabels(
+    ax.get_xticklabels(),
+    rotation=45,
+    ha="right"
+)
+
+ax.set_yticklabels(
+    ax.get_yticklabels(),
+    rotation=0
+)
+
+plt.tight_layout()
+
+# --------------------------------------------------
+# 11. SAVE GRAPH AT 600 DPI
+# --------------------------------------------------
+
+graph_path = os.path.join(
+    folder,
+    "Pollutant_Meteorology_Correlation_Heatmap_2021_2025.png"
+)
+
+plt.savefig(
+    graph_path,
+    dpi=600,
+    bbox_inches="tight"
+)
+
+plt.show()
+plt.close()
+
+# --------------------------------------------------
+# 12. DISPLAY RESULTS
+# --------------------------------------------------
+
+print("\nSPEARMAN CORRELATION MATRIX")
+print(correlation_matrix.round(3))
+
+print("\nGraph saved:", graph_path)
+print("Correlation matrix saved:", correlation_path)
+print("Merged dataset saved:", merged_path)
+
+print("\nHeatmap analysis completed successfully.")
