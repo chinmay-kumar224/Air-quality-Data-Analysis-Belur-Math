@@ -1,0 +1,294 @@
+### Monthly Calender heat Plot Code
+import pandas as pd
+import numpy as np
+import matplotlib.pyplot as plt
+import calendar
+
+# --------------------------------------------------
+# 1. FILE PATHS
+# --------------------------------------------------
+
+files = [
+    "air_quality 2021.xlsx",
+    "air_quality 2022.xlsx",
+    "air_quality 2023.xlsx",
+    "air_quality 2024.xlsx",
+    "air_quality 2025.xlsx"
+]
+
+# --------------------------------------------------
+# 2. READ AND COMBINE DATA
+# --------------------------------------------------
+
+data_list = []
+
+for file in files:
+
+    df = pd.read_excel(file)
+
+    df["From Date"] = pd.to_datetime(
+        df["From Date"],
+        format="%d-%m-%Y %H:%M",
+        errors="coerce"
+    )
+
+    for col in ["PM2.5", "PM10"]:
+        df[col] = pd.to_numeric(df[col], errors="coerce")
+
+    data_list.append(df)
+
+data = pd.concat(data_list, ignore_index=True)
+data = data.dropna(subset=["From Date"])
+
+# --------------------------------------------------
+# 3. DAILY MEAN
+# --------------------------------------------------
+
+data["Date"] = data["From Date"].dt.floor("D")
+
+daily_mean = (
+    data.groupby("Date")[["PM2.5", "PM10"]]
+    .mean()
+    .reset_index()
+)
+
+daily_mean["Year"] = daily_mean["Date"].dt.year
+
+# --------------------------------------------------
+# 4. FONT SETTINGS
+# --------------------------------------------------
+
+plt.rcParams["font.family"] = "Times New Roman"
+plt.rcParams["font.size"] = 11
+
+# --------------------------------------------------
+# 5. CALENDAR MATRIX
+# --------------------------------------------------
+
+def make_calendar(year, parameter):
+
+    matrix = np.full((7, 53), np.nan)
+
+    first_day = pd.Timestamp(year, 1, 1)
+
+    year_data = daily_mean[
+        daily_mean["Year"] == year
+    ]
+
+    for _, row in year_data.iterrows():
+
+        date = row["Date"]
+
+        weekday = date.weekday()
+
+        week = (
+            date.dayofyear - 1 + first_day.weekday()
+        ) // 7
+
+        matrix[weekday, week] = row[parameter]
+
+    return matrix
+
+# --------------------------------------------------
+# 6. SEPARATE CALENDAR HEATMAP FUNCTION
+# --------------------------------------------------
+
+def plot_calendar(parameter, cmap, output_file):
+
+    years = range(2021, 2026)
+
+    values = daily_mean[parameter].dropna()
+
+    vmin = values.min()
+    vmax = values.max()
+
+    fig, axes = plt.subplots(
+        nrows=5,
+        ncols=1,
+        figsize=(18, 15),
+        gridspec_kw={"hspace": 0.65}
+    )
+
+    fig.suptitle(
+        f"Calendar Heatmap of Daily Mean {parameter} at Belur Math, Howrah (2021–2025)",
+        fontsize=17,
+        fontweight="bold",
+        y=0.99
+    )
+
+    for ax, year in zip(axes, years):
+
+        matrix = make_calendar(year, parameter)
+
+        im = ax.imshow(
+            matrix,
+            cmap=cmap,
+            aspect="auto",
+            interpolation="none",
+            origin="upper",
+            vmin=vmin,
+            vmax=vmax
+        )
+
+        # Year heading
+        ax.set_title(
+            str(year),
+            fontsize=14,
+            fontweight="bold",
+            loc="left",
+            pad=10
+        )
+
+        # Weekday labels
+        ax.set_yticks(range(7))
+
+        ax.set_yticklabels(
+            ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
+            fontsize=10
+        )
+
+        # Month labels
+        first_day = pd.Timestamp(year, 1, 1)
+
+        month_positions = []
+
+        for month in range(1, 13):
+
+            month_start = pd.Timestamp(year, month, 1)
+
+            week = (
+                month_start.dayofyear - 1 + first_day.weekday()
+            ) // 7
+
+            month_positions.append(week)
+
+        ax.set_xticks(month_positions)
+
+        ax.set_xticklabels(
+            calendar.month_abbr[1:],
+            fontsize=10
+        )
+
+        ax.set_xlim(-0.5, 52.5)
+
+        ax.set_xlabel(
+            "Month",
+            fontsize=11,
+            labelpad=5
+        )
+
+        ax.tick_params(
+            axis="x",
+            labelrotation=0,
+            pad=5,
+            length=0
+        )
+
+        ax.tick_params(
+            axis="y",
+            length=0,
+            pad=6
+        )
+
+        # Remove unnecessary borders
+        for spine in ax.spines.values():
+            spine.set_visible(False)
+
+        ax.set_xticks(
+            np.arange(-0.5, 53, 1),
+            minor=True
+        )
+
+        ax.set_yticks(
+            np.arange(-0.5, 7, 1),
+            minor=True
+        )
+
+        ax.grid(
+            which="minor",
+            color="white",
+            linestyle="-",
+            linewidth=0.5
+        )
+
+        ax.tick_params(
+            which="minor",
+            bottom=False,
+            left=False
+        )
+
+    # --------------------------------------------------
+    # COMMON COLOUR BAR
+    # --------------------------------------------------
+
+    cbar = fig.colorbar(
+        im,
+        ax=axes,
+        orientation="vertical",
+        fraction=0.025,
+        pad=0.025,
+        shrink=0.85
+    )
+
+    cbar.set_label(
+        f"{parameter} concentration (µg/m³)",
+        fontsize=12,
+        labelpad=12
+    )
+
+    cbar.ax.tick_params(labelsize=10)
+
+    # --------------------------------------------------
+    # SAVE
+    # --------------------------------------------------
+
+    plt.savefig(
+        output_file,
+        dpi=600,
+        bbox_inches="tight",
+        facecolor="white"
+    )
+
+    plt.show()
+
+# --------------------------------------------------
+# 7. FIGURE 2(a): PM2.5
+# --------------------------------------------------
+
+plot_calendar(
+    parameter="PM2.5",
+    cmap="YlOrRd",
+    output_file="Figure_2a_Calendar_PM25.png"
+)
+
+# --------------------------------------------------
+# 8. FIGURE 2(b): PM10
+# --------------------------------------------------
+
+plot_calendar(
+    parameter="PM10",
+    cmap="YlGnBu",
+    output_file="Figure_2b_Calendar_PM10.png"
+)
+
+# --------------------------------------------------
+# 9. EXPORT DATA
+# --------------------------------------------------
+
+daily_mean.to_csv(
+    "Daily_Mean_PM25_PM10.csv",
+    index=False
+)
+
+print("Both calendar heatmaps saved successfully.")
+
+
+
+
+
+
+
+
+
+
+
