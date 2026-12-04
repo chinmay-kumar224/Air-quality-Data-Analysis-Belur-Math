@@ -1,0 +1,256 @@
+### Rainy_vs_NonRainy_PM25_PM10_2021_2025
+import pandas as pd
+import matplotlib.pyplot as plt
+import seaborn as sns
+import os
+
+# =====================================================
+# 1. FOLDER PATH
+# =====================================================
+
+folder = "C:/Users/chinm/OneDrive/Desktop/Internship Data IIT KHP/Data analysis"
+
+# =====================================================
+# 2. INPUT FILES
+# =====================================================
+
+air_files = [
+    folder + "/air_quality 2021.xlsx",
+    folder + "/air_quality 2022.xlsx",
+    folder + "/air_quality 2023.xlsx",
+    folder + "/air_quality 2024.xlsx",
+    folder + "/air_quality 2025.xlsx"
+]
+
+rain_files = [
+    folder + "/Rainfall balur math 2021.xlsx",
+    folder + "/Rainfall balur math 2022.xlsx",
+    folder + "/Rainfall balur math 2023.xlsx",
+    folder + "/Rainfall balur math 2024.xlsx",
+    folder + "/Rainfall balur math 2025.xlsx"
+]
+
+# =====================================================
+# 3. READ AIR QUALITY DATA
+# =====================================================
+
+air_list = []
+
+for file in air_files:
+
+    df = pd.read_excel(file)
+    df.columns = df.columns.astype(str).str.strip()
+
+    df["From Date"] = pd.to_datetime(
+        df["From Date"],
+        dayfirst=True,
+        errors="coerce"
+    )
+
+    for col in ["PM2.5", "PM10"]:
+        df[col] = pd.to_numeric(df[col], errors="coerce")
+
+    df = df.dropna(subset=["From Date"])
+
+    air_list.append(
+        df[["From Date", "PM2.5", "PM10"]]
+    )
+
+air = pd.concat(air_list, ignore_index=True)
+
+# =====================================================
+# 4. DAILY AIR QUALITY MEAN
+# =====================================================
+
+air["Date"] = air["From Date"].dt.normalize()
+
+daily_air = air.groupby("Date").agg(
+    PM25=("PM2.5", "mean"),
+    PM10=("PM10", "mean"),
+    PM25_Hours=("PM2.5", "count"),
+    PM10_Hours=("PM10", "count")
+).reset_index()
+
+# Require at least 18 valid hourly values per pollutant
+daily_air.loc[daily_air["PM25_Hours"] < 18, "PM25"] = float("nan")
+daily_air.loc[daily_air["PM10_Hours"] < 18, "PM10"] = float("nan")
+
+# =====================================================
+# 5. READ RAINFALL DATA
+# =====================================================
+
+rain_list = []
+
+for file in rain_files:
+
+    df = pd.read_excel(file)
+    df.columns = df.columns.astype(str).str.strip()
+
+    df["From Date"] = pd.to_datetime(
+        df["From Date"],
+        dayfirst=True,
+        errors="coerce"
+    )
+
+    # Actual rainfall column in your Excel file
+    df["RF"] = pd.to_numeric(df["RF"], errors="coerce")
+
+    df = df.dropna(subset=["From Date"])
+
+    rain_list.append(
+        df[["From Date", "RF"]]
+    )
+
+rain = pd.concat(rain_list, ignore_index=True)
+
+# =====================================================
+# 6. DAILY RAINFALL TOTAL
+# =====================================================
+
+rain["Date"] = rain["From Date"].dt.normalize()
+
+daily_rain = rain.groupby("Date").agg(
+    Daily_Rainfall=("RF", lambda x: x.sum(min_count=1)),
+    Rain_Hours=("RF", "count")
+).reset_index()
+
+# Require at least 18 valid rainfall records
+daily_rain.loc[
+    daily_rain["Rain_Hours"] < 18,
+    "Daily_Rainfall"
+] = float("nan")
+
+# =====================================================
+# 7. MERGE AIR AND RAINFALL
+# =====================================================
+
+data = pd.merge(
+    daily_air,
+    daily_rain,
+    on="Date",
+    how="inner"
+)
+
+data = data.dropna(subset=["Daily_Rainfall"])
+
+# =====================================================
+# 8. CLASSIFY DAYS
+# =====================================================
+
+data["Day_Type"] = data["Daily_Rainfall"].apply(
+    lambda x: "Rainy Day" if x > 0 else "Non-Rainy Day"
+)
+
+# Remove days without pollutant means
+data = data.dropna(subset=["PM25", "PM10"])
+
+# =====================================================
+# 9. PRINT SUMMARY
+# =====================================================
+
+print("\nNumber of rainy and non-rainy days:")
+print(data["Day_Type"].value_counts())
+
+print("\nMean concentrations:")
+print(data.groupby("Day_Type")[["PM25", "PM10"]].mean())
+
+print("\nMedian concentrations:")
+print(data.groupby("Day_Type")[["PM25", "PM10"]].median())
+
+# Save processed data
+data.to_csv(
+    folder + "/Rainy_NonRainy_Daily_Data_2021_2025.csv",
+    index=False
+)
+
+# =====================================================
+# 10. PREPARE BOXPLOT DATA
+# =====================================================
+
+plot_data = data.melt(
+    id_vars=["Day_Type"],
+    value_vars=["PM25", "PM10"],
+    var_name="Pollutant",
+    value_name="Concentration"
+)
+
+plot_data["Pollutant"] = plot_data["Pollutant"].replace({
+    "PM25": "PM2.5",
+    "PM10": "PM10"
+})
+
+# =====================================================
+# 11. FONT SETTINGS
+# =====================================================
+
+plt.rcParams["font.family"] = "Times New Roman"
+plt.rcParams["font.size"] = 12
+
+# =====================================================
+# 12. CREATE BOXPLOT
+# =====================================================
+
+fig, axes = plt.subplots(1, 2, figsize=(13, 6))
+
+for ax, pollutant in zip(axes, ["PM2.5", "PM10"]):
+
+    subset = plot_data[
+        plot_data["Pollutant"] == pollutant
+    ]
+
+    sns.boxplot(
+        data=subset,
+        x="Day_Type",
+        y="Concentration",
+        order=["Rainy Day", "Non-Rainy Day"],
+        width=0.5,
+        showfliers=True,
+        ax=ax
+    )
+
+    ax.set_title(
+        pollutant,
+        fontsize=15,
+        fontweight="bold"
+    )
+
+    ax.set_xlabel("Day Type", fontsize=13)
+
+    ax.set_ylabel(
+        "Daily Mean Concentration (µg/m³)",
+        fontsize=12
+    )
+
+    ax.grid(axis="y", linestyle="--", alpha=0.35)
+
+    for label in ax.get_xticklabels() + ax.get_yticklabels():
+        label.set_fontname("Times New Roman")
+
+# =====================================================
+# 13. MAIN TITLE
+# =====================================================
+
+fig.suptitle(
+    "Comparison of Particulate Matter Concentrations "
+    "During Rainy and Non-Rainy Days at Belur Math, "
+    "Howrah (2021–2025)",
+    fontsize=15,
+    fontweight="bold",
+    y=1.03
+)
+
+plt.tight_layout()
+
+# =====================================================
+# 14. SAVE GRAPH
+# =====================================================
+
+plt.savefig(
+    folder + "/Rainy_vs_NonRainy_PM25_PM10_2021_2025.png",
+    dpi=600,
+    bbox_inches="tight"
+)
+
+plt.show()
+
+print("\nRainy vs Non-Rainy Boxplot Generated Successfully.")
