@@ -1,0 +1,176 @@
+### Interannual_PM25_PM10_Variation plot code
+import pandas as pd
+import matplotlib.pyplot as plt
+import numpy as np
+
+# --------------------------------------------------
+# 1. INPUT EXCEL FILES
+# --------------------------------------------------
+
+files = [
+    "air_quality 2021.xlsx",
+    "air_quality 2022.xlsx",
+    "air_quality 2023.xlsx",
+    "air_quality 2024.xlsx",
+    "air_quality 2025.xlsx"
+]
+
+# --------------------------------------------------
+# 2. READ AND COMBINE DATA
+# --------------------------------------------------
+
+data_list = []
+
+for file in files:
+
+    df = pd.read_excel(file)
+
+    # Convert date column
+    df["From Date"] = pd.to_datetime(
+        df["From Date"],
+        format="%d-%m-%Y %H:%M",
+        errors="coerce"
+    )
+
+    # Convert pollutant columns to numeric
+    df["PM2.5"] = pd.to_numeric(df["PM2.5"], errors="coerce")
+    df["PM10"] = pd.to_numeric(df["PM10"], errors="coerce")
+
+    # Remove invalid dates
+    df = df.dropna(subset=["From Date"])
+
+    data_list.append(df)
+
+# Combine all five years
+data = pd.concat(data_list, ignore_index=True)
+
+# Extract year from date
+data["Year"] = data["From Date"].dt.year
+
+# --------------------------------------------------
+# 3. CALCULATE ANNUAL MEAN CONCENTRATION
+# --------------------------------------------------
+
+annual_mean = (
+    data.groupby("Year")[["PM2.5", "PM10"]]
+    .mean()
+    .reindex([2021, 2022, 2023, 2024, 2025])
+)
+
+print("\nAnnual Mean Concentrations:")
+print(annual_mean.round(2))
+
+# Save annual mean data
+annual_mean.to_csv("Annual_Mean_PM25_PM10.csv")
+
+# --------------------------------------------------
+# 4. SET TIMES NEW ROMAN FONT
+# --------------------------------------------------
+
+plt.rcParams["font.family"] = "Times New Roman"
+plt.rcParams["font.size"] = 12
+
+# --------------------------------------------------
+# 5. PREPARE GROUPED BAR CHART
+# --------------------------------------------------
+
+years = annual_mean.index.astype(str)
+
+pm25 = annual_mean["PM2.5"].values
+pm10 = annual_mean["PM10"].values
+
+x = np.arange(len(years))
+width = 0.35
+
+fig, ax = plt.subplots(figsize=(10, 6))
+
+# PM2.5 bars
+bars1 = ax.bar(
+    x - width/2,
+    pm25,
+    width,
+    label="PM2.5"
+)
+
+# PM10 bars
+bars2 = ax.bar(
+    x + width/2,
+    pm10,
+    width,
+    label="PM10"
+)
+
+# --------------------------------------------------
+# 6. TITLE AND AXIS HEADINGS
+# --------------------------------------------------
+
+ax.set_title(
+    "Interannual Variation in PM2.5 and PM10 Concentrations at Belur Math (2021–2025)",
+    fontsize=14,
+    fontweight="bold",
+    pad=15
+)
+
+ax.set_xlabel(
+    "Year",
+    fontsize=13
+)
+
+ax.set_ylabel(
+    "Annual Mean Concentration (µg/m³)",
+    fontsize=13
+)
+
+ax.set_xticks(x)
+ax.set_xticklabels(years)
+
+# Legend
+ax.legend(
+    prop={"family": "Times New Roman", "size": 11},
+    frameon=True
+)
+
+# Grid
+ax.grid(
+    axis="y",
+    linestyle="--",
+    alpha=0.4
+)
+
+ax.set_axisbelow(True)
+
+# --------------------------------------------------
+# 7. ADD VALUE LABELS
+# --------------------------------------------------
+
+ax.bar_label(
+    bars1,
+    fmt="%.1f",
+    padding=3,
+    fontsize=9
+)
+
+ax.bar_label(
+    bars2,
+    fmt="%.1f",
+    padding=3,
+    fontsize=9
+)
+
+# Times New Roman for all tick labels
+for label in ax.get_xticklabels() + ax.get_yticklabels():
+    label.set_fontname("Times New Roman")
+
+plt.tight_layout()
+
+# --------------------------------------------------
+# 8. SAVE FIGURE
+# --------------------------------------------------
+
+plt.savefig(
+    "Interannual_PM25_PM10_Variation.png",
+    dpi=600,
+    bbox_inches="tight"
+)
+
+plt.show()
