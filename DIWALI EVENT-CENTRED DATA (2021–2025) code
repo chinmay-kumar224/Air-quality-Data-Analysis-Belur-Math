@@ -1,0 +1,246 @@
+DIWALI EVENT-CENTRED DATA (2021–2025) code
+
+import numpy as np
+import matplotlib.pyplot as plt
+
+# ==================================================
+# 1. DIWALI EVENT-CENTRED DATA (2021–2025)
+# ==================================================
+
+days = np.arange(-7, 8)
+
+day_labels = [
+    "Day -7", "Day -6", "Day -5", "Day -4",
+    "Day -3", "Day -2", "Day -1", "Diwali",
+    "Day +1", "Day +2", "Day +3", "Day +4",
+    "Day +5", "Day +6", "Day +7"
+]
+
+# PM2.5 mean and SEM
+pm25_mean = np.array([
+    46.9067, 49.2714, 59.9840, 70.6875, 76.1599,
+    66.4369, 51.7622, 74.8919, 79.3506, 84.1593,
+    69.6821, 68.1832, 59.3753, 51.9381, 57.3566
+])
+
+pm25_sem = np.array([
+    10.5597, 10.0824, 8.0554, 15.3778, 15.3444,
+    8.4568, 6.8248, 19.4276, 15.4877, 12.6849,
+    6.5305, 7.0278, 16.1855, 11.8444, 8.2364
+])
+
+# PM10 mean and SEM
+pm10_mean = np.array([
+    93.0589, 95.4089, 120.6713, 130.4428, 137.9276,
+    146.2299, 122.0833, 143.5996, 132.9706, 140.7511,
+    124.2813, 127.9057, 123.5283, 111.7325, 120.9551
+])
+
+pm10_sem = np.array([
+    17.0107, 18.0238, 3.9561, 12.5624, 12.0054,
+    31.5061, 19.3611, 41.6326, 22.9970, 12.8314,
+    12.7843, 12.6901, 29.7907, 21.3265, 14.5405
+])
+
+# ==================================================
+# 2. FONT AND GRAPH SETTINGS
+# ==================================================
+
+plt.rcParams["font.family"] = "Times New Roman"
+plt.rcParams["font.size"] = 12
+
+plt.rcParams["axes.titlesize"] = 15
+plt.rcParams["axes.labelsize"] = 13
+plt.rcParams["xtick.labelsize"] = 11
+plt.rcParams["ytick.labelsize"] = 11
+plt.rcParams["legend.fontsize"] = 11
+
+# ==================================================
+# 3. CREATE TWO-PANEL FIGURE
+# ==================================================
+
+fig, axes = plt.subplots(
+    nrows=2,
+    ncols=1,
+    figsize=(15, 9),
+    sharex=True
+)
+
+fig.suptitle(
+    "Diwali-Associated Variation in PM2.5 and PM10 "
+    "at Belur Math (2021–2025)",
+    fontsize=17,
+    fontweight="bold",
+    y=0.98
+)
+
+# ==================================================
+# 4. PM2.5 PLOT
+# ==================================================
+
+axes[0].plot(
+    days,
+    pm25_mean,
+    marker="o",
+    markersize=6,
+    linewidth=2.2,
+    label="Mean PM2.5"
+)
+
+axes[0].fill_between(
+    days,
+    pm25_mean - pm25_sem,
+    pm25_mean + pm25_sem,
+    alpha=0.20,
+    label="Mean ± SEM"
+)
+
+axes[0].axvline(
+    x=0,
+    linestyle="--",
+    linewidth=1.5,
+    label="Diwali day"
+)
+
+axes[0].set_title(
+    "Daily PM2.5 Variation",
+    fontweight="bold",
+    pad=10
+)
+
+axes[0].set_ylabel(
+    "PM2.5 Concentration (µg/m³)"
+)
+
+axes[0].legend(
+    loc="upper right",
+    frameon=True
+)
+
+axes[0].grid(
+    True,
+    linestyle="--",
+    alpha=0.35
+)
+
+# ==================================================
+# 5. PM10 PLOT
+# ==================================================
+
+axes[1].plot(
+    days,
+    pm10_mean,
+    marker="o",
+    markersize=6,
+    linewidth=2.2,
+    label="Mean PM10"
+)
+
+axes[1].fill_between(
+    days,
+    pm10_mean - pm10_sem,
+    pm10_mean + pm10_sem,
+    alpha=0.20,
+    label="Mean ± SEM"
+)
+
+axes[1].axvline(
+    x=0,
+    linestyle="--",
+    linewidth=1.5,
+    label="Diwali day"
+)
+
+axes[1].set_title(
+    "Daily PM10 Variation",
+    fontweight="bold",
+    pad=10
+)
+
+axes[1].set_ylabel(
+    "PM10 Concentration (µg/m³)"
+)
+
+axes[1].set_xlabel(
+    "Days Relative to Diwali"
+)
+
+axes[1].legend(
+    loc="upper right",
+    frameon=True
+)
+
+axes[1].grid(
+    True,
+    linestyle="--",
+    alpha=0.35
+)
+
+# ==================================================
+# 6. X-AXIS FORMATTING
+# ==================================================
+
+axes[1].set_xticks(days)
+axes[1].set_xticklabels(day_labels, rotation=0)
+
+for ax in axes:
+
+    ax.set_xlim(-7.5, 7.7)
+
+    for label in ax.get_xticklabels() + ax.get_yticklabels():
+        label.set_fontname("Times New Roman")
+
+    ax.tick_params(
+        axis="both",
+        direction="out",
+        length=4
+    )
+
+# ==================================================
+# 7. FINAL LAYOUT
+# ==================================================
+
+plt.tight_layout(
+    rect=[0, 0, 1, 0.96],
+    h_pad=1.8
+)
+
+# ==================================================
+# 8. SAVE HIGH-RESOLUTION FIGURE
+# ==================================================
+
+plt.savefig(
+    "Diwali_Associated_PM25_PM10_2021_2025.png",
+    dpi=600,
+    bbox_inches="tight",
+    facecolor="white"
+)
+
+plt.savefig(
+    "Diwali_Associated_PM25_PM10_2021_2025.pdf",
+    bbox_inches="tight",
+    facecolor="white"
+)
+
+plt.show()
+
+# ==================================================
+# 9. EXPORT SUMMARY STATISTICS TO EXCEL
+# ==================================================
+
+import pandas as pd
+
+diwali_statistics = pd.DataFrame({
+    "Relative_Day": day_labels,
+    "PM2.5_Mean": pm25_mean,
+    "PM2.5_SEM": pm25_sem,
+    "PM10_Mean": pm10_mean,
+    "PM10_SEM": pm10_sem
+})
+
+diwali_statistics.to_excel(
+    "Diwali_Event_Centred_Statistics_2021_2025.xlsx",
+    index=False
+)
+
+print("Diwali plots and statistical Excel file saved successfully.")
