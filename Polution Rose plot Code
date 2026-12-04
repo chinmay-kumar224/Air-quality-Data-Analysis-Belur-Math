@@ -1,0 +1,349 @@
+### Polution Rose plot Code
+import pandas as pd
+import numpy as np
+import matplotlib.pyplot as plt
+import matplotlib.colors as mcolors
+import matplotlib.cm as cm
+import os
+
+# --------------------------------------------------
+# 1. FOLDER AND FILES
+# --------------------------------------------------
+
+folder = "C:/Users/chinm/OneDrive/Desktop/Internship Data IIT KHP/Data analysis"
+
+files = [
+    "air_quality 2021.xlsx",
+    "air_quality 2022.xlsx",
+    "air_quality 2023.xlsx",
+    "air_quality 2024.xlsx",
+    "air_quality 2025.xlsx"
+]
+
+# --------------------------------------------------
+# 2. GRAPH SETTINGS
+# --------------------------------------------------
+
+plt.rcParams["font.family"] = "Times New Roman"
+plt.rcParams["font.size"] = 9
+plt.rcParams["axes.titlesize"] = 11
+plt.rcParams["axes.labelsize"] = 9
+
+# 16 wind direction sectors
+directions = [
+    "N", "NNE", "NE", "ENE",
+    "E", "ESE", "SE", "SSE",
+    "S", "SSW", "SW", "WSW",
+    "W", "WNW", "NW", "NNW"
+]
+
+number_of_sectors = 16
+sector_width = 22.5
+
+# --------------------------------------------------
+# 3. READ FIVE YEARS OF DATA
+# --------------------------------------------------
+
+all_data = []
+
+for file in files:
+
+    file_path = os.path.join(folder, file)
+
+    if not os.path.exists(file_path):
+        print("File not found:", file)
+        continue
+
+    df = pd.read_excel(file_path)
+
+    required_columns = [
+        "From Date", "WD", "WS", "PM2.5", "PM10"
+    ]
+
+    missing = [
+        col for col in required_columns
+        if col not in df.columns
+    ]
+
+    if missing:
+        print(f"Missing columns in {file}: {missing}")
+        continue
+
+    # Convert columns to numeric
+    df["From Date"] = pd.to_datetime(
+        df["From Date"],
+        dayfirst=True,
+        errors="coerce"
+    )
+
+    for col in ["WD", "WS", "PM2.5", "PM10"]:
+        df[col] = pd.to_numeric(
+            df[col], errors="coerce"
+        )
+
+    # Remove invalid dates
+    df = df.dropna(subset=["From Date"])
+
+    # Keep observations from the correct year
+    year = int(file.split()[-1].replace(".xlsx", ""))
+    df = df[df["From Date"].dt.year == year]
+
+    all_data.append(df)
+
+if not all_data:
+    raise ValueError(
+        "No valid data found. Check filenames and column names."
+    )
+
+data = pd.concat(all_data, ignore_index=True)
+
+# --------------------------------------------------
+# 4. CLEAN WIND AND POLLUTANT DATA
+# --------------------------------------------------
+
+# Remove missing observations
+data = data.dropna(
+    subset=["WD", "WS", "PM2.5", "PM10"]
+).copy()
+
+# Remove calm winds because they have no meaningful
+# wind direction for a pollution rose
+data = data[
+    (data["WS"] > 0) &
+    (data["WD"] >= 0) &
+    (data["WD"] <= 360) &
+    (data["PM2.5"] >= 0) &
+    (data["PM10"] >= 0)
+].copy()
+
+# Convert 360 degrees to 0 degrees
+data["WD"] = data["WD"] % 360
+
+print("Total valid observations:", len(data))
+
+if len(data) == 0:
+    raise ValueError("No valid observations remain after cleaning.")
+
+# --------------------------------------------------
+# 5. DIVIDE WIND DIRECTION INTO 16 SECTORS
+# --------------------------------------------------
+
+data["Direction_Index"] = (
+    np.floor(
+        (data["WD"] + 11.25) / sector_width
+    ).astype(int) % number_of_sectors
+)
+
+data["Direction"] = data["Direction_Index"].map(
+    lambda x: directions[x]
+)
+
+
+# --------------------------------------------------
+# 6. CALCULATE MEAN POLLUTANT CONCENTRATION
+#    FOR EACH WIND DIRECTION
+# --------------------------------------------------
+
+pollution_data = (
+    data.groupby("Direction_Index")
+    .agg(
+        PM25_Mean=("PM2.5", "mean"),
+        PM10_Mean=("PM10", "mean"),
+        PM25_Count=("PM2.5", "count"),
+        PM10_Count=("PM10", "count")
+    )
+)
+
+# Create all 16 direction sectors separately
+all_sectors = pd.DataFrame({
+    "Direction_Index": range(number_of_sectors),
+    "Direction": directions
+})
+
+# Merge calculated values with all 16 sectors
+pollution_data = all_sectors.merge(
+    pollution_data,
+    on="Direction_Index",
+    how="left"
+)
+
+# Save sector-wise results
+csv_path = os.path.join(
+    folder,
+    "Pollution_Rose_Directional_Data_2021_2025.csv"
+)
+
+pollution_data.to_csv(
+    csv_path,
+    index=False
+)
+
+print("\nDirectional pollutant concentrations:")
+print(pollution_data.to_string(index=False))
+
+# --------------------------------------------------
+# 7. FUNCTION TO CREATE POLLUTION ROSE
+# --------------------------------------------------
+
+def create_pollution_rose(
+    ax,
+    values,
+    pollutant,
+    cmap_name="plasma"
+):
+
+    # Sector centre angles
+    angles = np.deg2rad(
+        np.arange(number_of_sectors) * sector_width
+    )
+
+    # Select sectors with available observations
+    valid = np.isfinite(values)
+
+    if not valid.any():
+        ax.text(
+            0.5, 0.5,
+            "No valid observations",
+            transform=ax.transAxes,
+            ha="center",
+            va="center"
+        )
+        ax.set_axis_off()
+        return
+
+    valid_values = values[valid]
+
+    # Colour normalization
+    vmin = np.min(valid_values)
+    vmax = np.max(valid_values)
+
+    if vmin == vmax:
+        vmax = vmin + 1
+
+    norm = mcolors.Normalize(
+        vmin=vmin,
+        vmax=vmax
+    )
+
+    cmap = plt.get_cmap(cmap_name)
+
+    # Assign gradient colours according to concentration
+    colors = cmap(norm(valid_values))
+
+    # Draw directional bars
+    ax.bar(
+        angles[valid],
+        valid_values,
+        width=np.deg2rad(sector_width * 0.85),
+        bottom=0,
+        color=colors,
+        edgecolor="black",
+        linewidth=0.35,
+        align="center"
+    )
+
+    # Wind direction convention
+    ax.set_theta_zero_location("N")
+    ax.set_theta_direction(-1)
+
+    # Direction labels
+    ax.set_xticks(angles)
+    ax.set_xticklabels(directions)
+
+    # Radial axis
+    ax.set_ylim(0, max(valid_values) * 1.20)
+
+    ax.set_title(
+        f"{pollutant}",
+        fontweight="bold",
+        pad=12
+    )
+
+    ax.grid(
+        True,
+        linestyle="--",
+        alpha=0.4
+    )
+
+    # Colour gradient bar
+    scalar_map = cm.ScalarMappable(
+        norm=norm,
+        cmap=cmap
+    )
+
+    scalar_map.set_array([])
+
+    colorbar = plt.colorbar(
+        scalar_map,
+        ax=ax,
+        pad=0.09,
+        shrink=0.72
+    )
+
+    colorbar.set_label(
+        f"Mean {pollutant} (µg/m³)",
+        fontsize=9
+    )
+
+# --------------------------------------------------
+# 8. CREATE TWO COMPACT POLLUTION ROSES
+# --------------------------------------------------
+
+fig, axes = plt.subplots(
+    1, 2,
+    figsize=(10, 4.8),
+    subplot_kw={"projection": "polar"}
+)
+
+# PM2.5 pollution rose
+create_pollution_rose(
+    axes[0],
+    pollution_data["PM25_Mean"].to_numpy(dtype=float),
+    "PM2.5"
+)
+
+# PM10 pollution rose
+create_pollution_rose(
+    axes[1],
+    pollution_data["PM10_Mean"].to_numpy(dtype=float),
+    "PM10"
+)
+
+fig.suptitle(
+    "Wind-Direction-Based Particulate Distribution at Belur Math (2021–2025)",
+    fontsize=13,
+    fontweight="bold",
+    y=0.98
+)
+
+plt.tight_layout(rect=[0, 0, 1, 0.92])
+
+# --------------------------------------------------
+# 9. SAVE GRAPH AT 600 DPI
+# --------------------------------------------------
+
+graph_path = os.path.join(
+    folder,
+    "Pollution_Rose_PM25_PM10_2021_2025.png"
+)
+
+plt.savefig(
+    graph_path,
+    dpi=600,
+    bbox_inches="tight"
+)
+
+plt.show()
+plt.close()
+
+# --------------------------------------------------
+# 10. DISPLAY RESULTS
+# --------------------------------------------------
+
+print("\nDIRECTIONAL PARTICULATE CONCENTRATIONS")
+print(pollution_data.to_string(index=False))
+
+print("\nGraph saved:", graph_path)
+print("Directional data saved:", csv_path)
+
+print("\nPollution rose analysis completed successfully.")
