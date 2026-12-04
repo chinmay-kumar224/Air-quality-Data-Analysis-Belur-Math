@@ -1,0 +1,291 @@
+### Wind_Speed_PM_Correlation_Results_2021_2025
+import pandas as pd
+import numpy as np
+import matplotlib.pyplot as plt
+from scipy.stats import linregress, spearmanr
+import os
+
+# --------------------------------------------------
+# 1. FOLDER AND FILES
+# --------------------------------------------------
+
+folder = "C:/Users/chinm/OneDrive/Desktop/Internship Data IIT KHP/Data analysis"
+
+files = [
+    "air_quality 2021.xlsx",
+    "air_quality 2022.xlsx",
+    "air_quality 2023.xlsx",
+    "air_quality 2024.xlsx",
+    "air_quality 2025.xlsx"
+]
+
+# --------------------------------------------------
+# 2. GRAPH SETTINGS
+# --------------------------------------------------
+
+plt.rcParams["font.family"] = "Times New Roman"
+plt.rcParams["font.size"] = 12
+plt.rcParams["axes.titlesize"] = 14
+plt.rcParams["axes.labelsize"] = 13
+plt.rcParams["xtick.labelsize"] = 11
+plt.rcParams["ytick.labelsize"] = 11
+plt.rcParams["legend.fontsize"] = 10
+
+# --------------------------------------------------
+# 3. READ AND COMBINE FIVE YEARS OF DATA
+# --------------------------------------------------
+
+all_data = []
+
+for file in files:
+
+    file_path = os.path.join(folder, file)
+
+    if not os.path.exists(file_path):
+        print("File not found:", file_path)
+        continue
+
+    df = pd.read_excel(file_path)
+
+    # Check required columns
+    required_columns = ["WS", "PM2.5", "PM10"]
+
+    missing_columns = [
+        col for col in required_columns
+        if col not in df.columns
+    ]
+
+    if missing_columns:
+        print(f"Missing columns in {file}: {missing_columns}")
+        continue
+
+    # Convert columns into numeric values
+    for col in required_columns:
+        df[col] = pd.to_numeric(df[col], errors="coerce")
+
+    # Keep required columns only
+    df = df[required_columns].copy()
+
+    all_data.append(df)
+
+if not all_data:
+    raise ValueError(
+        "No valid data found. Check filenames and column names."
+    )
+
+data = pd.concat(all_data, ignore_index=True)
+
+# --------------------------------------------------
+# 4. CLEAN DATA
+# --------------------------------------------------
+
+# Remove missing observations
+data = data.dropna(
+    subset=["WS", "PM2.5", "PM10"]
+)
+
+# Remove physically invalid negative values
+data = data[
+    (data["WS"] >= 0) &
+    (data["PM2.5"] >= 0) &
+    (data["PM10"] >= 0)
+].copy()
+
+print("Total valid observations:", len(data))
+
+if len(data) < 3:
+    raise ValueError("Insufficient valid observations for regression.")
+
+# Save cleaned data
+cleaned_path = os.path.join(
+    folder,
+    "Wind_Speed_PM25_PM10_Cleaned_Data_2021_2025.csv"
+)
+
+data.to_csv(cleaned_path, index=False)
+
+# --------------------------------------------------
+# 5. FUNCTION FOR SCATTER PLOT AND STATISTICS
+# --------------------------------------------------
+
+def create_scatter(ax, x, y, pollutant, panel_title):
+
+    # Scatter plot
+    ax.scatter(
+        x,
+        y,
+        alpha=0.25,
+        s=18,
+        label="Hourly observations"
+    )
+
+    # Linear regression
+    result = linregress(x, y)
+
+    # Regression line
+    x_line = np.linspace(x.min(), x.max(), 200)
+    y_line = result.slope * x_line + result.intercept
+
+    ax.plot(
+        x_line,
+        y_line,
+        linewidth=2.2,
+        label="Linear regression"
+    )
+
+    # Spearman correlation
+    rho, spearman_p = spearmanr(x, y)
+
+    # Pearson correlation
+    r = result.rvalue
+    p = result.pvalue
+
+    # Statistical annotation
+    annotation = (
+        f"Pearson r = {r:.3f}\n"
+        f"Pearson p = {p:.3g}\n"
+        f"Spearman ρ = {rho:.3f}\n"
+        f"Spearman p = {spearman_p:.3g}\n"
+        f"N = {len(x):,}"
+    )
+
+    ax.text(
+        0.03, 0.97,
+        annotation,
+        transform=ax.transAxes,
+        verticalalignment="top",
+        bbox=dict(
+            boxstyle="round",
+            facecolor="white",
+            alpha=0.85
+        )
+    )
+
+    ax.set_title(panel_title, fontweight="bold")
+
+    ax.set_xlabel("Wind Speed (WS; unit as recorded)", fontweight="bold")
+
+    ax.set_ylabel(
+        f"{pollutant} Concentration (µg/m³)",
+        fontweight="bold"
+    )
+
+    ax.grid(
+        True,
+        linestyle="--",
+        alpha=0.35
+    )
+
+    ax.legend(loc="best")
+
+    return {
+        "Pollutant": pollutant,
+        "Pearson_r": r,
+        "Pearson_p": p,
+        "Spearman_rho": rho,
+        "Spearman_p": spearman_p,
+        "N": len(x),
+        "Regression_slope": result.slope,
+        "Regression_intercept": result.intercept
+    }
+
+# --------------------------------------------------
+# 6. CREATE TWO-PANEL SCATTER PLOT
+# --------------------------------------------------
+
+fig, axes = plt.subplots(
+    1, 2,
+    figsize=(15, 6)
+)
+
+results = []
+
+# PM2.5 relationship
+pm25_data = data.dropna(
+    subset=["WS", "PM2.5"]
+)
+
+if len(pm25_data) >= 3 and pm25_data["WS"].nunique() > 1:
+
+    result_pm25 = create_scatter(
+        axes[0],
+        pm25_data["WS"],
+        pm25_data["PM2.5"],
+        "PM2.5",
+        "(a) Wind Speed vs PM2.5"
+    )
+
+    results.append(result_pm25)
+
+else:
+    axes[0].set_visible(False)
+    print("Insufficient variation in WS for PM2.5 regression.")
+
+# PM10 relationship
+pm10_data = data.dropna(
+    subset=["WS", "PM10"]
+)
+
+if len(pm10_data) >= 3 and pm10_data["WS"].nunique() > 1:
+
+    result_pm10 = create_scatter(
+        axes[1],
+        pm10_data["WS"],
+        pm10_data["PM10"],
+        "PM10",
+        "(b) Wind Speed vs PM10"
+    )
+
+    results.append(result_pm10)
+
+else:
+    axes[1].set_visible(False)
+    print("Insufficient variation in WS for PM10 regression.")
+
+# Main title
+fig.suptitle(
+    "Relationship Between Wind Speed and Particulate Matter at Belur Math (2021–2025)",
+    fontsize=16,
+    fontweight="bold"
+)
+
+plt.tight_layout(rect=[0, 0, 1, 0.93])
+
+# --------------------------------------------------
+# 7. SAVE GRAPH AT 600 DPI
+# --------------------------------------------------
+
+graph_path = os.path.join(
+    folder,
+    "Wind_Speed_vs_PM25_PM10_2021_2025.png"
+)
+
+plt.savefig(
+    graph_path,
+    dpi=600,
+    bbox_inches="tight"
+)
+
+plt.show()
+
+# --------------------------------------------------
+# 8. SAVE CORRELATION RESULTS
+# --------------------------------------------------
+
+results_df = pd.DataFrame(results)
+
+results_path = os.path.join(
+    folder,
+    "Wind_Speed_PM_Correlation_Results_2021_2025.csv"
+)
+
+results_df.to_csv(results_path, index=False)
+
+print("\nCorrelation and regression results:")
+print(results_df.to_string(index=False))
+
+print("\nGraph saved:", graph_path)
+print("Cleaned data saved:", cleaned_path)
+print("Statistical results saved:", results_path)
+
+print("\nAnalysis completed successfully.")
